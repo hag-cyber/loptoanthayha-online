@@ -26,6 +26,7 @@ class WsClient {
   constructor(socket) {
     this.socket = socket;
     this.buffer = Buffer.alloc(0);
+    this.fragBuffers = [];
     this.closed = false;
     this.id = crypto.randomBytes(6).toString('hex');
     this.role = null; // 'teacher' | 'student'
@@ -67,6 +68,13 @@ class WsClient {
     }
   }
 
+  ping() {
+    if (this.closed || this.socket.destroyed) return;
+    try {
+      this.socket.write(Buffer.from([0x89, 0x00]));
+    } catch (_) {}
+  }
+
   close(code = 1000, reason = '') {
     if (this.closed) return;
     this.closed = true;
@@ -95,6 +103,7 @@ class WsClient {
     while (this.buffer.length >= 2) {
       const b0 = this.buffer[0];
       const b1 = this.buffer[1];
+      const fin = (b0 & 0x80) !== 0;
       const opcode = b0 & 0x0f;
       const masked = (b1 & 0x80) !== 0;
       let payloadLen = b1 & 0x7f;
@@ -139,10 +148,15 @@ class WsClient {
         data.copy(pong, 2);
         if (!this.socket.destroyed) this.socket.write(pong);
       } else if (opcode === 0x1 || opcode === 0x0) {
-        try {
-          const msg = JSON.parse(data.toString('utf8'));
-          if (this.onMessage) this.onMessage(this, msg);
-        } catch (_) {}
+        this.fragBuffers.push(data);
+        if (fin) {
+          const full = this.fragBuffers.length === 1 ? this.fragBuffers[0] : Buffer.concat(this.fragBuffers);
+          this.fragBuffers = [];
+          try {
+            const msg = JSON.parse(full.toString('utf8'));
+            if (this.onMessage) this.onMessage(this, msg);
+          } catch (_) {}
+        }
       }
     }
   }
@@ -474,6 +488,10 @@ server.on('upgrade', (req, socket) => {
   const client = new WsClient(socket);
   client.onMessage = handleMessage;
   client.onDisconnect = handleDisconnect;
+  const pingTimer = setInterval(() => {
+    if (client.closed) clearInterval(pingTimer);
+    else client.ping();
+  }, 25000);
 });
 
 server.listen(PORT, () => {
