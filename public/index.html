@@ -97,7 +97,22 @@
       display: none;
       flex-direction: column;
       height: 100dvh;
-      background: #eef2f8;
+      background: #e5ebf3;
+      transition: background 0.2s ease;
+    }
+    .room-wrap.night-mode {
+      background: #232934;
+    }
+    .room-wrap.night-mode .topbar,
+    .room-wrap.night-mode .controls {
+      background: #1b2029;
+      border-color: #2f3847;
+      color: #e2e8f0;
+    }
+    .room-wrap.night-mode .ctrl-btn:not(.active):not(.warn):not(.danger) {
+      background: #272f3d;
+      border-color: #364154;
+      color: #e2e8f0;
     }
     .topbar {
       height: 46px;
@@ -153,9 +168,14 @@
       background: transparent;
       border-radius: 12px;
       image-rendering: -webkit-optimize-contrast;
+      filter: url(#boardSharpen) sepia(0.08) brightness(0.95) contrast(1.01);
+      transition: filter 0.2s ease;
     }
-    #teacherVideo.sharp-on {
-      filter: url(#boardSharpen) contrast(1.03);
+    #teacherVideo.eye-night {
+      filter: url(#boardSharpen) sepia(0.18) brightness(0.88) contrast(1.01);
+    }
+    #teacherVideo.eye-off {
+      filter: url(#boardSharpen) contrast(1.02);
     }
     .waiting-overlay {
       position: absolute;
@@ -368,7 +388,7 @@
         <span id="lblConnState" style="color:var(--sub);">• Đang kết nối...</span>
       </div>
       <div style="display:flex;gap:6px;align-items:center;">
-        <button id="btnSharp" class="ctrl-btn active" style="padding:5px 10px; font-size:12px;">✨ Siêu nét</button>
+        <button id="btnEyeCare" class="ctrl-btn active" style="padding:5px 10px; font-size:12px;">👁 Dịu mắt</button>
         <button id="btnFullscreen" class="ctrl-btn" style="padding:5px 10px; font-size:12px;">⛶ Toàn màn hình</button>
       </div>
     </div>
@@ -391,11 +411,11 @@
         <svg width="0" height="0" style="position:absolute;">
           <defs>
             <filter id="boardSharpen">
-              <feConvolveMatrix order="3" kernelMatrix="0 -0.28 0 -0.28 2.12 -0.28 0 -0.28 0" preserveAlpha="true" />
+              <feConvolveMatrix order="3" kernelMatrix="0 -0.21 0 -0.21 1.84 -0.21 0 -0.21 0" preserveAlpha="true" />
             </filter>
           </defs>
         </svg>
-        <video id="teacherVideo" class="sharp-on" autoplay playsinline></video>
+        <video id="teacherVideo" autoplay playsinline></video>
         <div id="waitOverlay" class="waiting-overlay">
           <div style="font-size:36px;">📐</div>
           <div style="font-weight:700;font-size:16px;color:var(--text);">Đã vào lớp — Đang chờ thầy chia sẻ bảng</div>
@@ -804,12 +824,38 @@
       inp.value = '';
     };
 
-    document.getElementById('btnSharp').onclick = () => {
+    // Eye-Care paper modes: 'soft' (default warm paper), 'night' (evening warm + dark frame), 'off' (original white)
+    const eyeModes = ['soft', 'night', 'off'];
+    let eyeMode = localStorage.getItem('thayha_eyemode') || 'soft';
+    if (!eyeModes.includes(eyeMode)) eyeMode = 'soft';
+
+    function applyEyeCareMode() {
       const vid = document.getElementById('teacherVideo');
-      const btn = document.getElementById('btnSharp');
-      const on = vid.classList.toggle('sharp-on');
-      btn.classList.toggle('active', on);
-      btn.textContent = on ? '✨ Siêu nét' : '✨ Nét gốc';
+      const wrap = document.getElementById('roomView');
+      const btn = document.getElementById('btnEyeCare');
+      vid.classList.remove('eye-night', 'eye-off');
+      wrap.classList.remove('night-mode');
+      btn.classList.remove('active');
+      if (eyeMode === 'soft') {
+        btn.textContent = '👁 Dịu mắt';
+        btn.classList.add('active');
+      } else if (eyeMode === 'night') {
+        vid.classList.add('eye-night');
+        wrap.classList.add('night-mode');
+        btn.textContent = '🌙 Học tối';
+        btn.classList.add('active');
+      } else {
+        vid.classList.add('eye-off');
+        btn.textContent = '☀️ Màu gốc';
+      }
+      try { localStorage.setItem('thayha_eyemode', eyeMode); } catch (_) {}
+    }
+    applyEyeCareMode();
+
+    document.getElementById('btnEyeCare').onclick = () => {
+      const idx = eyeModes.indexOf(eyeMode);
+      eyeMode = eyeModes[(idx + 1) % eyeModes.length];
+      applyEyeCareMode();
     };
 
     document.getElementById('btnFullscreen').onclick = () => {
