@@ -448,17 +448,27 @@
         btns.style.display = 'flex';
         btns.style.gap = '4px';
         const mBtn = document.createElement('button');
-        mBtn.className = 'sec';
+        mBtn.className = s.micOn ? 'sec' : '';
         mBtn.style.padding = '3px 7px';
-        mBtn.textContent = 'Tắt mic';
+        mBtn.style.fontSize = '11px';
+        mBtn.textContent = s.micOn ? '🔇 Tắt mic' : '🎤 Bật mic';
         mBtn.onclick = () => {
-          sendWs({ type: 'teacher_action', action: 'mute_student', targetId: s.id });
-          mBtn.textContent = 'Đã tắt';
-          setTimeout(() => { mBtn.textContent = 'Tắt mic'; }, 1200);
+          sendWs({ type: 'teacher_action', action: s.micOn ? 'mute_student' : 'unmute_student', targetId: s.id });
         };
+
+        const cBtn = document.createElement('button');
+        cBtn.className = s.camOn ? 'sec' : '';
+        cBtn.style.padding = '3px 7px';
+        cBtn.style.fontSize = '11px';
+        cBtn.textContent = s.camOn ? '📷 Tắt cam' : '📷 Bật cam';
+        cBtn.onclick = () => {
+          sendWs({ type: 'teacher_action', action: s.camOn ? 'cam_off_student' : 'cam_on_student', targetId: s.id });
+        };
+
         const kBtn = document.createElement('button');
         kBtn.className = 'danger';
         kBtn.style.padding = '3px 7px';
+        kBtn.style.fontSize = '11px';
         kBtn.textContent = 'Mời ra';
         kBtn.onclick = () => {
           sendWs({ type: 'teacher_action', action: 'kick_student', targetId: s.id });
@@ -472,6 +482,7 @@
           }
         };
         btns.appendChild(mBtn);
+        btns.appendChild(cBtn);
         btns.appendChild(kBtn);
         row.appendChild(btns);
         list.appendChild(row);

@@ -469,6 +469,23 @@ function handleMessage(client, msg) {
           s.send({ type: 'force_mute' });
           client.send({ type: 'roster_update', roster: getRoomRoster(room) });
         }
+      } else if (msg.action === 'unmute_student' && msg.targetId) {
+        const s = room.students.get(msg.targetId);
+        if (s) {
+          s.send({ type: 'request_unmute' });
+        }
+      } else if (msg.action === 'cam_on_student' && msg.targetId) {
+        const s = room.students.get(msg.targetId);
+        if (s) {
+          s.send({ type: 'request_cam_on' });
+        }
+      } else if (msg.action === 'cam_off_student' && msg.targetId) {
+        const s = room.students.get(msg.targetId);
+        if (s) {
+          s.camOn = false;
+          s.send({ type: 'force_cam_off' });
+          client.send({ type: 'roster_update', roster: getRoomRoster(room) });
+        }
       } else if (msg.action === 'kick_student' && msg.targetId) {
         const s = room.students.get(msg.targetId);
         if (room.kickedIds) room.kickedIds.add(msg.targetId);

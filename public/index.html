@@ -343,6 +343,48 @@
       font-weight: 600;
       cursor: pointer;
     }
+
+    /* Centered custom modal dialog */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 360px;
+      background: #ffffff;
+      color: var(--text);
+      border-radius: 16px;
+      padding: 24px 22px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+    }
+    .modal-icon { font-size: 36px; margin-bottom: 10px; }
+    .modal-title { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .modal-msg { font-size: 14px; color: var(--sub); line-height: 1.5; margin-bottom: 18px; }
+    .modal-actions { display: flex; gap: 10px; justify-content: center; }
+    .modal-btn {
+      padding: 9px 18px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #f1f5f9;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .modal-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
   </style>
 </head>
 <body>
@@ -426,6 +468,15 @@
     </div>
   </div>
 
+  <div id="centerModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div id="modalIcon" class="modal-icon">🔔</div>
+      <div id="modalTitle" class="modal-title">Thông báo</div>
+      <div id="modalMsg" class="modal-msg"></div>
+      <div id="modalActions" class="modal-actions"></div>
+    </div>
+  </div>
+
   <script>
     const qs = new URLSearchParams(location.search);
     const inpName = document.getElementById('inpName');
@@ -458,6 +509,34 @@
     let rejoinedInRoom = false;
     let studentName = '';
     let intentionalLeave = false;
+
+    function showCenterModal({ icon = '🔔', title = 'Thông báo', msg = '', confirmText = 'Đồng ý', cancelText = '', onConfirm = null, onCancel = null }) {
+      const backdrop = document.getElementById('centerModal');
+      document.getElementById('modalIcon').textContent = icon;
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalMsg').textContent = msg;
+      const actions = document.getElementById('modalActions');
+      actions.innerHTML = '';
+      if (cancelText) {
+        const cBtn = document.createElement('button');
+        cBtn.className = 'modal-btn';
+        cBtn.textContent = cancelText;
+        cBtn.onclick = () => {
+          backdrop.style.display = 'none';
+          if (onCancel) onCancel();
+        };
+        actions.appendChild(cBtn);
+      }
+      const okBtn = document.createElement('button');
+      okBtn.className = 'modal-btn primary';
+      okBtn.textContent = confirmText;
+      okBtn.onclick = () => {
+        backdrop.style.display = 'none';
+        if (onConfirm) onConfirm();
+      };
+      actions.appendChild(okBtn);
+      backdrop.style.display = 'flex';
+    }
 
     function monitorSpeaking(stream, targetEl) {
       if (!stream || !targetEl) return () => {};
@@ -711,13 +790,47 @@
           try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {}
         } else if (msg.type === 'force_mute') {
           setMicState(false);
-          appendChat('Hệ thống', 'Thầy đã tắt Mic của bạn.', true);
+          appendChat('Hệ thống', 'Giáo viên đã tắt Mic của bạn.', true);
+        } else if (msg.type === 'request_unmute') {
+          if (micStream) {
+            setMicState(true);
+            appendChat('Hệ thống', 'Giáo viên đã bật Mic của bạn.', true);
+          } else {
+            showCenterModal({
+              icon: '🎤',
+              title: 'Yêu cầu bật Micro',
+              msg: 'Giáo viên muốn bật Micro của bạn để phát biểu.',
+              confirmText: 'Bật Micro',
+              cancelText: 'Để sau',
+              onConfirm: () => setMicState(true)
+            });
+          }
+        } else if (msg.type === 'force_cam_off') {
+          setCamState(false);
+          appendChat('Hệ thống', 'Giáo viên đã tắt Camera của bạn.', true);
+        } else if (msg.type === 'request_cam_on') {
+          setCamState(true).catch(() => {
+            showCenterModal({
+              icon: '📷',
+              title: 'Yêu cầu bật Camera',
+              msg: 'Giáo viên muốn bật Camera của bạn.',
+              confirmText: 'Bật Camera',
+              cancelText: 'Để sau',
+              onConfirm: () => setCamState(true)
+            });
+          });
         } else if (msg.type === 'chat') {
           appendChat(msg.fromName, msg.text, msg.role === 'teacher');
         } else if (msg.type === 'kicked' || msg.type === 'room_closed') {
           intentionalLeave = true;
-          alert(msg.message || 'Phòng học đã kết thúc.');
-          location.reload();
+          if (pc) { try { pc.close(); } catch (_) {} }
+          showCenterModal({
+            icon: msg.type === 'kicked' ? '🚪' : '✅',
+            title: msg.type === 'kicked' ? 'Rời khỏi lớp học' : 'Buổi học đã kết thúc',
+            msg: msg.message || 'Phòng học đã kết thúc.',
+            confirmText: 'Đóng',
+            onConfirm: () => location.reload()
+          });
         }
       };
     }
