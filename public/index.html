@@ -1052,8 +1052,14 @@
       else document.exitFullscreen?.();
     };
 
+    window.addEventListener('beforeunload', () => {
+      intentionalLeave = true;
+      sendWs({ type: 'leave_room' });
+    });
+
     document.getElementById('btnLeave').onclick = () => {
       intentionalLeave = true;
+      sendWs({ type: 'leave_room' });
       if (ws) ws.close();
       location.reload();
     };

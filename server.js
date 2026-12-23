@@ -35,6 +35,7 @@ class WsClient {
     this.micOn = false;
     this.camOn = false;
     this.handRaised = false;
+    this.lastSeen = Date.now();
 
     socket.on('data', (chunk) => this._onData(chunk));
     socket.on('close', () => this._onClose());
@@ -189,9 +190,16 @@ function broadcastRoom(room, obj, excludeId = null) {
 
 function handleMessage(client, msg) {
   if (!msg || typeof msg.type !== 'string') return;
+  client.lastSeen = Date.now();
 
   if (msg.type === 'hb') {
     client.send({ type: 'hb_ack' });
+    return;
+  }
+
+  if (msg.type === 'leave_room') {
+    handleDisconnect(client);
+    client.roomId = null;
     return;
   }
 
@@ -608,9 +616,16 @@ server.on('upgrade', (req, socket) => {
   client.onMessage = handleMessage;
   client.onDisconnect = handleDisconnect;
   const pingTimer = setInterval(() => {
-    if (client.closed) clearInterval(pingTimer);
-    else client.ping();
-  }, 25000);
+    if (client.closed) {
+      clearInterval(pingTimer);
+    } else if (Date.now() - client.lastSeen > 40000) {
+      // Stale/zombie socket (tab closed without TCP FIN) -> clean up immediately
+      clearInterval(pingTimer);
+      client.close(1001, 'Timeout');
+    } else {
+      client.ping();
+    }
+  }, 15000);
 });
 
 server.listen(PORT, () => {

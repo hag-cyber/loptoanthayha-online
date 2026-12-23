@@ -429,7 +429,25 @@
       }
     }
 
+    function removeStudentPeer(studentId) {
+      const p = peers.get(studentId);
+      if (p) {
+        if (p.stopAudioMon) p.stopAudioMon();
+        try { p.pc.close(); } catch (_) {}
+        if (p.camBox && p.camBox.parentNode) p.camBox.remove();
+        peers.delete(studentId);
+      }
+      updateCamRailVisibility();
+    }
+
     function renderRoster(roster) {
+      // Prune any stale/ghost camera circles for students no longer in roster
+      const activeIds = new Set(roster.map((s) => s.id));
+      for (const existingId of Array.from(peers.keys())) {
+        if (!activeIds.has(existingId)) {
+          removeStudentPeer(existingId);
+        }
+      }
       document.getElementById('stuCount').textContent = roster.length;
       document.getElementById('studentCams').style.display = roster.length > 0 ? 'flex' : 'none';
       updateCamRailVisibility();
