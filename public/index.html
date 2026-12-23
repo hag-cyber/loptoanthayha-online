@@ -300,6 +300,20 @@
     .ctrl-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .ctrl-btn.warn { background: #f59e0b; border-color: #f59e0b; color: #111; }
     .ctrl-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .unread-badge {
+      display: none;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      align-items: center;
+      justify-content: center;
+      margin-left: 2px;
+    }
 
     /* Chat panel docked beside board (never covers shared content on desktop) */
     .chat-drawer {
@@ -454,7 +468,7 @@
         <button id="btnMic" class="ctrl-btn">🎤 Bật Mic</button>
         <button id="btnCam" class="ctrl-btn">📷 Bật Camera</button>
         <button id="btnHand" class="ctrl-btn">✋ Giơ tay</button>
-        <button id="btnChat" class="ctrl-btn">💬 Chat</button>
+        <button id="btnChat" class="ctrl-btn">💬 Chat <span id="chatBadge" class="unread-badge">0</span></button>
         <button id="btnLeave" class="ctrl-btn danger">Rời lớp</button>
       </div>
       <div class="topbar-right">
@@ -544,6 +558,26 @@
     let audioCtx = null;
     let stopTeacherSpeakMon = null;
     let stopSelfSpeakMon = null;
+    let unreadChat = 0;
+
+    function playSoftPing() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(783.99, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.05, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.16);
+      } catch (_) {}
+    }
     let hbTimer = null;
     let rejoinedInRoom = false;
     let studentName = '';
@@ -987,8 +1021,14 @@
     };
 
     const drawer = document.getElementById('chatDrawer');
+    const chatBadge = document.getElementById('chatBadge');
     document.getElementById('btnChat').onclick = () => {
-      drawer.style.display = drawer.style.display === 'flex' ? 'none' : 'flex';
+      const opening = drawer.style.display !== 'flex';
+      drawer.style.display = opening ? 'flex' : 'none';
+      if (opening) {
+        unreadChat = 0;
+        chatBadge.style.display = 'none';
+      }
     };
     document.getElementById('btnCloseChat').onclick = () => (drawer.style.display = 'none');
 
@@ -1002,6 +1042,12 @@
       div.appendChild(document.createTextNode(text));
       list.appendChild(div);
       list.scrollTop = list.scrollHeight;
+      if (drawer.style.display !== 'flex') {
+        unreadChat++;
+        chatBadge.textContent = unreadChat > 9 ? '9+' : String(unreadChat);
+        chatBadge.style.display = 'inline-flex';
+        playSoftPing();
+      }
     }
 
     document.getElementById('chatForm').onsubmit = (e) => {

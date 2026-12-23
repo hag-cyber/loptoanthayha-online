@@ -262,6 +262,36 @@
     let audioCtx = null;
     let stopTeacherAudioMon = null;
 
+    function playChime(kind) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const now = audioCtx.currentTime;
+        const beep = (freq, startOffset, dur, vol = 0.08) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + startOffset);
+          gain.gain.setValueAtTime(0.0001, now + startOffset);
+          gain.gain.exponentialRampToValueAtTime(vol, now + startOffset + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + dur + 0.02);
+        };
+        if (kind === 'join') {
+          beep(523.25, 0, 0.14, 0.07);
+          beep(659.25, 0.11, 0.18, 0.07);
+        } else if (kind === 'hand') {
+          beep(659.25, 0, 0.12, 0.09);
+          beep(880.0, 0.12, 0.22, 0.09);
+        } else {
+          beep(783.99, 0, 0.13, 0.06);
+        }
+      } catch (_) {}
+    }
+
     function monitorSpeaking(stream, targetEl) {
       if (!stream || !targetEl) return () => {};
       try {
@@ -666,6 +696,14 @@
               };
             } else if (msg.type === 'student_joined') {
               renderRoster(msg.roster);
+              playChime('join');
+              const div = document.createElement('div');
+              div.className = 'chat-msg';
+              div.style.color = '#16a34a';
+              div.textContent = `🔔 ${msg.student.name} đã vào lớp`;
+              const cl = document.getElementById('chatList');
+              cl.appendChild(div);
+              cl.scrollTop = cl.scrollHeight;
               await connectStudentPeer(msg.student);
             } else if (msg.type === 'student_left') {
               const p = peers.get(msg.studentId);
@@ -676,8 +714,21 @@
                 peers.delete(msg.studentId);
               }
               renderRoster(msg.roster);
-            } else if (msg.type === 'roster_update' || msg.type === 'hand_changed') {
+            } else if (msg.type === 'roster_update') {
               renderRoster(msg.roster);
+            } else if (msg.type === 'hand_changed') {
+              renderRoster(msg.roster);
+              if (msg.raised) {
+                playChime('hand');
+                const div = document.createElement('div');
+                div.className = 'chat-msg';
+                div.style.background = '#fef9c3';
+                div.style.borderColor = '#fde047';
+                div.textContent = `✋ ${msg.studentName} đang giơ tay phát biểu!`;
+                const cl = document.getElementById('chatList');
+                cl.appendChild(div);
+                cl.scrollTop = cl.scrollHeight;
+              }
             } else if (msg.type === 'answer') {
               const p = peers.get(msg.from);
               if (p) await p.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
@@ -685,6 +736,7 @@
               const p = peers.get(msg.from);
               if (p) { try { await p.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {} }
             } else if (msg.type === 'chat') {
+              if (msg.role !== 'teacher') playChime('chat');
               const div = document.createElement('div');
               div.className = 'chat-msg';
               div.innerHTML = `<b>${msg.fromName}:</b> `;
