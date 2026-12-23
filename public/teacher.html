@@ -308,6 +308,55 @@
       rail.style.display = (teacherCamOn || hasStu) ? 'flex' : 'none';
     }
 
+    async function tuneBoardSender(sender) {
+      if (!sender) return;
+      try {
+        const params = sender.getParameters();
+        params.degradationPreference = 'maintain-resolution';
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        params.encodings[0].maxBitrate = 6000000;
+        params.encodings[0].maxFramerate = 20;
+        params.encodings[0].scaleResolutionDownBy = 1;
+        params.encodings[0].networkPriority = 'high';
+        params.encodings[0].priority = 'high';
+        await sender.setParameters(params);
+      } catch (_) {}
+    }
+
+    function boostBoardSdpBitrate(sdp) {
+      if (!sdp) return sdp;
+      const sections = sdp.split(/(?=m=)/);
+      // Section 1 is the first m= block (mid=0: board video)
+      if (sections.length > 1 && sections[1].startsWith('m=video')) {
+        let s = sections[1];
+        if (!s.includes('b=AS:')) {
+          s = s.replace(/(c=IN[^\r\n]+\r\n)/, '$1b=AS:6000\r\n');
+        }
+        s = s.replace(/(a=fmtp:\d+ [^\r\n]+)/g, (m) => {
+          if (m.includes('x-google-min-bitrate')) return m;
+          return m + ';x-google-min-bitrate=1800;x-google-start-bitrate=3000;x-google-max-bitrate=6000';
+        });
+        sections[1] = s;
+      }
+      return sections.join('');
+    }
+
+    function preferSharpVideoCodecs(transceiver) {
+      try {
+        if (!transceiver || !transceiver.setCodecPreferences || !RTCRtpReceiver.getCapabilities) return;
+        const caps = RTCRtpReceiver.getCapabilities('video');
+        if (!caps || !caps.codecs) return;
+        const vp9 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/vp9');
+        const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
+        const rest = caps.codecs.filter((c) => {
+          const m = c.mimeType.toLowerCase();
+          return m !== 'video/vp9' && m !== 'video/h264';
+        });
+        const ordered = [...vp9, ...h264, ...rest];
+        if (ordered.length > 0) transceiver.setCodecPreferences(ordered);
+      } catch (_) {}
+    }
+
     async function connectStudentPeer(student) {
       try {
         const pc = new RTCPeerConnection({ iceServers });
@@ -330,6 +379,7 @@
         const boardTrans = (boardSharing && boardTrack && boardTrack.readyState === 'live')
           ? pc.addTransceiver(boardTrack, { direction: 'sendonly' })
           : pc.addTransceiver('video', { direction: 'sendonly' });
+        preferSharpVideoCodecs(boardTrans);
         state.boardSender = boardTrans.sender;
 
         // mid=1: 2-way Audio
@@ -344,18 +394,7 @@
         // mid=3: Student optional camera
         pc.addTransceiver('video', { direction: 'recvonly' });
 
-        // Lock WebRTC board sender to maintain full resolution & high sharpness for math text
-        if (state.boardSender) {
-          try {
-            const params = state.boardSender.getParameters();
-            params.degradationPreference = 'maintain-resolution';
-            if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-            params.encodings[0].maxBitrate = 3500000;
-            params.encodings[0].maxFramerate = 24;
-            params.encodings[0].scaleResolutionDownBy = 1;
-            await state.boardSender.setParameters(params);
-          } catch (_) {}
-        }
+        await tuneBoardSender(state.boardSender);
 
         pc.onicecandidate = (e) => {
           if (e.candidate) sendWs({ type: 'ice', to: student.id, candidate: e.candidate });
@@ -375,6 +414,7 @@
         };
 
         const offer = await pc.createOffer();
+        offer.sdp = boostBoardSdpBitrate(offer.sdp);
         await pc.setLocalDescription(offer);
         sendWs({ type: 'offer', to: student.id, sdp: offer });
       } catch (err) {
@@ -564,12 +604,16 @@
       }
       try {
         boardStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: { ideal: 24, max: 30 } },
+          video: {
+            width: { ideal: 1920 },
+            height: { ideal: 1440 },
+            frameRate: { ideal: 20, max: 24 }
+          },
           audio: false
         });
         boardTrack = boardStream.getVideoTracks()[0];
         if (boardTrack && 'contentHint' in boardTrack) {
-          boardTrack.contentHint = 'detail';
+          boardTrack.contentHint = 'text';
         }
         boardTrack.onended = () => stopScreenShare();
         boardSharing = true;
@@ -580,7 +624,10 @@
         btn.classList.remove('sec');
         btn.classList.add('danger');
         for (const p of peers.values()) {
-          if (p.boardSender) await p.boardSender.replaceTrack(boardTrack);
+          if (p.boardSender) {
+            await p.boardSender.replaceTrack(boardTrack);
+            await tuneBoardSender(p.boardSender);
+          }
         }
         sendWs({ type: 'board_state', sharing: true });
       } catch (_) {

@@ -152,6 +152,10 @@
       object-fit: contain;
       background: transparent;
       border-radius: 12px;
+      image-rendering: -webkit-optimize-contrast;
+    }
+    #teacherVideo.sharp-on {
+      filter: url(#boardSharpen) contrast(1.03);
     }
     .waiting-overlay {
       position: absolute;
@@ -363,7 +367,8 @@
         <strong id="lblRoomTitle">Phòng học</strong>
         <span id="lblConnState" style="color:var(--sub);">• Đang kết nối...</span>
       </div>
-      <div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button id="btnSharp" class="ctrl-btn active" style="padding:5px 10px; font-size:12px;">✨ Siêu nét</button>
         <button id="btnFullscreen" class="ctrl-btn" style="padding:5px 10px; font-size:12px;">⛶ Toàn màn hình</button>
       </div>
     </div>
@@ -383,7 +388,14 @@
       </div>
 
       <div class="board-stage">
-        <video id="teacherVideo" autoplay playsinline></video>
+        <svg width="0" height="0" style="position:absolute;">
+          <defs>
+            <filter id="boardSharpen">
+              <feConvolveMatrix order="3" kernelMatrix="0 -0.28 0 -0.28 2.12 -0.28 0 -0.28 0" preserveAlpha="true" />
+            </filter>
+          </defs>
+        </svg>
+        <video id="teacherVideo" class="sharp-on" autoplay playsinline></video>
         <div id="waitOverlay" class="waiting-overlay">
           <div style="font-size:36px;">📐</div>
           <div style="font-weight:700;font-size:16px;color:var(--text);">Đã vào lớp — Đang chờ thầy chia sẻ bảng</div>
@@ -790,6 +802,14 @@
       if (!text) return;
       sendWs({ type: 'chat', text });
       inp.value = '';
+    };
+
+    document.getElementById('btnSharp').onclick = () => {
+      const vid = document.getElementById('teacherVideo');
+      const btn = document.getElementById('btnSharp');
+      const on = vid.classList.toggle('sharp-on');
+      btn.classList.toggle('active', on);
+      btn.textContent = on ? '✨ Siêu nét' : '✨ Nét gốc';
     };
 
     document.getElementById('btnFullscreen').onclick = () => {
