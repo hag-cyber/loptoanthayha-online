@@ -176,10 +176,8 @@
       <div class="brand-name">Lớp Toán Thầy Hà</div>
     </div>
     <div class="input-group">
-      <span>Phòng</span>
-      <input id="inpRoom" value="TOAN-101" placeholder="Mã phòng" style="width:92px;" />
       <span>Mật khẩu</span>
-      <input id="inpPass" value="1234" placeholder="Mật khẩu" style="width:76px;" />
+      <input id="inpPass" value="1234" placeholder="Mật khẩu" style="width:90px;" />
     </div>
     <button id="btnStart">▶ Mở phòng</button>
     <button id="btnShare" class="sec" disabled>📺 Chia sẻ màn hình</button>
@@ -248,11 +246,14 @@
     let activeRoomPass = '';
     const peers = new Map(); // studentId -> { pc, name, camBox, remoteVid, boardSender, camSender, stopAudioMon }
 
+    function buildInviteLink(base, pass) {
+      return pass ? `${base}/?pass=${encodeURIComponent(pass)}` : `${base}/`;
+    }
+
     window.setPublicBaseUrl = (url) => {
       publicBaseUrl = String(url || '').replace(/\/$/, '');
       if (activeRoomId) {
-        const link = `${publicBaseUrl}/?room=${encodeURIComponent(activeRoomId)}&pass=${encodeURIComponent(activeRoomPass)}`;
-        document.getElementById('inviteLink').textContent = link;
+        document.getElementById('inviteLink').textContent = buildInviteLink(publicBaseUrl, activeRoomPass);
       }
     };
     let audioCtx = null;
@@ -509,7 +510,7 @@
         ws.onopen = () => {
           sendWs({
             type: 'create_room',
-            roomId: document.getElementById('inpRoom').value.trim(),
+            roomId: 'MAIN',
             password: document.getElementById('inpPass').value.trim(),
             maxStudents: 3,
             name: 'Thầy Hà',
@@ -526,7 +527,7 @@
             activeRoomId = msg.roomId;
             activeRoomPass = msg.password;
             const base = publicBaseUrl || location.origin;
-            const link = `${base}/?room=${encodeURIComponent(msg.roomId)}&pass=${encodeURIComponent(msg.password)}`;
+            const link = buildInviteLink(base, msg.password);
             document.getElementById('inviteLink').textContent = link;
             document.getElementById('btnShare').disabled = false;
             document.getElementById('btnTeacherCam').disabled = false;
@@ -535,7 +536,7 @@
             document.getElementById('btnLock').disabled = false;
             document.getElementById('btnCopy').onclick = () => {
               const curBase = publicBaseUrl || location.origin;
-              const curLink = `${curBase}/?room=${encodeURIComponent(activeRoomId)}&pass=${encodeURIComponent(activeRoomPass)}`;
+              const curLink = buildInviteLink(curBase, activeRoomPass);
               navigator.clipboard.writeText(curLink);
               const b = document.getElementById('btnCopy');
               b.textContent = '✅ Đã copy link!';

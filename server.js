@@ -192,10 +192,14 @@ function handleMessage(client, msg) {
 
   switch (msg.type) {
     case 'create_room': {
-      const roomId = sanitizeRoomId(msg.roomId) || ('TOAN-' + Math.floor(100 + Math.random() * 900));
+      const roomId = sanitizeRoomId(msg.roomId) || 'MAIN';
       if (rooms.has(roomId)) {
-        client.send({ type: 'error', message: 'Mã phòng đã tồn tại, vui lòng chọn mã khác.' });
-        return;
+        const oldRoom = rooms.get(roomId);
+        for (const s of oldRoom.students.values()) {
+          s.send({ type: 'room_closed', message: 'Giáo viên đã mở lại phòng học.' });
+          s.roomId = null;
+        }
+        rooms.delete(roomId);
       }
       const password = String(msg.password || '').trim().slice(0, 32);
       const maxStudents = Math.min(5, Math.max(1, parseInt(msg.maxStudents || '3', 10)));
@@ -228,10 +232,10 @@ function handleMessage(client, msg) {
     }
 
     case 'join_room': {
-      const roomId = sanitizeRoomId(msg.roomId);
+      const roomId = sanitizeRoomId(msg.roomId) || 'MAIN';
       const room = rooms.get(roomId);
       if (!room) {
-        client.send({ type: 'error', message: 'Không tìm thấy phòng học. Kiểm tra lại mã phòng.' });
+        client.send({ type: 'error', message: 'Chưa mở lớp học. Vui lòng chờ giáo viên mở phòng.' });
         return;
       }
       if (room.locked) {
