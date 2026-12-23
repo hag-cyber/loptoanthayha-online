@@ -304,13 +304,15 @@ function handleMessage(client, msg) {
     }
 
     case 'end_room': {
-      const room = rooms.get(client.roomId);
+      const room = rooms.get(client.roomId) || rooms.get('MAIN');
       if (!room || client.role !== 'teacher') return;
       if (room.closeTimer) { clearTimeout(room.closeTimer); room.closeTimer = null; }
       for (const s of room.students.values()) {
         s.send({ type: 'room_closed', message: 'Thầy Hà đã kết thúc buổi học.' });
         s.roomId = null;
+        setTimeout(() => s.close(1000, 'Room closed'), 300);
       }
+      room.students.clear();
       rooms.delete(room.id);
       client.roomId = null;
       break;

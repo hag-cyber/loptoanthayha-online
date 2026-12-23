@@ -934,7 +934,18 @@
           appendChat(msg.fromName, msg.text, msg.role === 'teacher');
         } else if (msg.type === 'kicked' || msg.type === 'room_closed') {
           intentionalLeave = true;
-          if (pc) { try { pc.close(); } catch (_) {} }
+          rejoinedInRoom = false;
+          if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
+          if (pc) { try { pc.close(); } catch (_) {} pc = null; }
+          if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+          if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+          if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+          document.getElementById('teacherVideo').srcObject = null;
+          document.getElementById('teacherCamVideo').srcObject = null;
+          document.getElementById('selfVideo').srcObject = null;
+          document.getElementById('roomView').style.display = 'none';
+          document.getElementById('joinView').style.display = 'flex';
+          joinErr.textContent = '';
           showCenterModal({
             icon: msg.type === 'kicked' ? '🚪' : '✅',
             title: msg.type === 'kicked' ? 'Rời khỏi lớp học' : 'Buổi học đã kết thúc',

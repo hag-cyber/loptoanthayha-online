@@ -551,7 +551,12 @@
       if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       sendWs({ type: 'end_room' });
-      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+      const oldWs = ws;
+      ws = null;
+      if (oldWs) {
+        // Give 300ms for end_room to reach server before closing Teacher WS
+        setTimeout(() => { try { oldWs.close(); } catch (_) {} }, 300);
+      }
 
       for (const p of peers.values()) {
         if (p.stopAudioMon) p.stopAudioMon();
