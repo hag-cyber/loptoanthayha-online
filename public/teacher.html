@@ -348,7 +348,7 @@
         const params = sender.getParameters();
         params.degradationPreference = 'maintain-resolution';
         if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-        params.encodings[0].maxBitrate = 6000000;
+        params.encodings[0].maxBitrate = 8000000;
         params.encodings[0].maxFramerate = 20;
         params.encodings[0].scaleResolutionDownBy = 1;
         params.encodings[0].networkPriority = 'high';
@@ -364,11 +364,18 @@
       if (sections.length > 1 && sections[1].startsWith('m=video')) {
         let s = sections[1];
         if (!s.includes('b=AS:')) {
-          s = s.replace(/(c=IN[^\r\n]+\r\n)/, '$1b=AS:6000\r\n');
+          s = s.replace(/(c=IN[^\r\n]+\r\n)/, '$1b=AS:8000\r\nb=TIAS:8000000\r\n');
         }
-        s = s.replace(/(a=fmtp:\d+ [^\r\n]+)/g, (m) => {
-          if (m.includes('x-google-min-bitrate')) return m;
-          return m + ';x-google-min-bitrate=1800;x-google-start-bitrate=3000;x-google-max-bitrate=6000';
+        // Inject Google bitrate hints on existing fmtp lines AND add fmtp for video codecs missing one
+        const fmtpPts = new Set();
+        s = s.replace(/a=fmtp:(\d+) ([^\r\n]+)/g, (m, pt, rest) => {
+          fmtpPts.add(pt);
+          if (rest.includes('x-google-min-bitrate')) return m;
+          return `a=fmtp:${pt} ${rest};x-google-min-bitrate=2500;x-google-start-bitrate=4500;x-google-max-bitrate=8000`;
+        });
+        s = s.replace(/(a=rtpmap:(\d+) (?:AV1|VP9|VP8|H264)\/90000\r\n)/gi, (m, full, pt) => {
+          if (fmtpPts.has(pt)) return full;
+          return `${full}a=fmtp:${pt} x-google-min-bitrate=2500;x-google-start-bitrate=4500;x-google-max-bitrate=8000\r\n`;
         });
         sections[1] = s;
       }
@@ -380,13 +387,15 @@
         if (!transceiver || !transceiver.setCodecPreferences || !RTCRtpReceiver.getCapabilities) return;
         const caps = RTCRtpReceiver.getCapabilities('video');
         if (!caps || !caps.codecs) return;
+        // AV1 & VP9 have built-in Screen Content Coding (SCC) for razor-sharp math text
+        const av1 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/av1');
         const vp9 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/vp9');
         const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
         const rest = caps.codecs.filter((c) => {
           const m = c.mimeType.toLowerCase();
-          return m !== 'video/vp9' && m !== 'video/h264';
+          return m !== 'video/av1' && m !== 'video/vp9' && m !== 'video/h264';
         });
-        const ordered = [...vp9, ...h264, ...rest];
+        const ordered = [...av1, ...vp9, ...h264, ...rest];
         if (ordered.length > 0) transceiver.setCodecPreferences(ordered);
       } catch (_) {}
     }
@@ -782,9 +791,10 @@
       try {
         boardStream = await navigator.mediaDevices.getDisplayMedia({
           video: {
-            width: { ideal: 1920 },
-            height: { ideal: 1440 },
-            frameRate: { ideal: 20, max: 24 }
+            width: { ideal: 2560 },
+            height: { ideal: 1920 },
+            frameRate: { ideal: 20, max: 24 },
+            resizeMode: 'none'
           },
           audio: false
         });

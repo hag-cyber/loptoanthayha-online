@@ -197,14 +197,14 @@
       background: transparent;
       border-radius: 12px;
       image-rendering: -webkit-optimize-contrast;
-      filter: url(#boardSharpen) sepia(0.08) brightness(0.95) contrast(1.01);
+      filter: url(#boardSharpen) sepia(0.08) brightness(0.95) contrast(1.04);
       transition: filter 0.2s ease;
     }
     #teacherVideo.eye-night {
-      filter: url(#boardSharpen) sepia(0.18) brightness(0.88) contrast(1.01);
+      filter: url(#boardSharpen) sepia(0.18) brightness(0.88) contrast(1.04);
     }
     #teacherVideo.eye-off {
-      filter: url(#boardSharpen) contrast(1.02);
+      filter: url(#boardSharpen) contrast(1.04);
     }
     .waiting-overlay {
       position: absolute;
@@ -495,7 +495,7 @@
         <svg width="0" height="0" style="position:absolute;">
           <defs>
             <filter id="boardSharpen">
-              <feConvolveMatrix order="3" kernelMatrix="0 -0.21 0 -0.21 1.84 -0.21 0 -0.21 0" preserveAlpha="true" />
+              <feConvolveMatrix order="3" kernelMatrix="0 -0.32 0 -0.32 2.28 -0.32 0 -0.32 0" preserveAlpha="true" />
             </filter>
           </defs>
         </svg>
@@ -763,16 +763,37 @@
       sendWs({ type: 'offer', to: teacherId, sdp: offer });
     }
 
-    setInterval(() => {
+    let lastRxBytes = 0;
+    let lastRxTs = 0;
+    setInterval(async () => {
       if (!pc || pc.connectionState !== 'connected') return;
       const vid = document.getElementById('teacherVideo');
       const lbl = document.getElementById('lblConnState');
       if (boardSharing && vid && vid.videoWidth > 0) {
-        lbl.textContent = `• Đang phát trực tiếp (${vid.videoWidth}×${vid.videoHeight})`;
+        let extra = '';
+        try {
+          const stats = await pc.getStats();
+          let codecName = '';
+          const codecs = new Map();
+          stats.forEach((r) => { if (r.type === 'codec') codecs.set(r.id, r.mimeType); });
+          stats.forEach((r) => {
+            if (r.type === 'inbound-rtp' && r.kind === 'video' && r.frameWidth >= 600) {
+              const cm = codecs.get(r.codecId) || '';
+              codecName = cm.replace('video/', '');
+              if (lastRxTs > 0 && r.timestamp > lastRxTs && r.bytesReceived >= lastRxBytes) {
+                const kbps = Math.round(((r.bytesReceived - lastRxBytes) * 8) / (r.timestamp - lastRxTs));
+                extra = ` • ${codecName ? codecName + ' ' : ''}${(kbps / 1000).toFixed(1)} Mbps`;
+              }
+              lastRxBytes = r.bytesReceived;
+              lastRxTs = r.timestamp;
+            }
+          });
+        } catch (_) {}
+        lbl.textContent = `• Đang phát trực tiếp (${vid.videoWidth}×${vid.videoHeight}${extra})`;
       } else {
         lbl.textContent = '• Đã vào lớp (đang chờ thầy chia sẻ)';
       }
-    }, 1000);
+    }, 1500);
 
     function connectStudentWs(isReconnect) {
       ws = new WebSocket(wsUrl());
