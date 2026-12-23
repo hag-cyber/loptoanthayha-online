@@ -784,6 +784,7 @@
           if (msg.iceServers) iceServers = msg.iceServers;
           document.getElementById('joinView').style.display = 'none';
           document.getElementById('roomView').style.display = 'flex';
+          document.getElementById('chatList').innerHTML = '';
           document.getElementById('lblRoomTitle').textContent = `${msg.teacherName}`;
           document.getElementById('lblConnState').textContent = '• Đã vào phòng, đang chờ tín hiệu từ thầy...';
           await setupPeerConnection();
