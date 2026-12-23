@@ -1,0 +1,483 @@
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = parseInt(process.env.PORT || '8080', 10);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// Optional TURN server config via environment variables for strict 4G/NAT networks
+function getIceServers() {
+  const servers = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ];
+  if (process.env.TURN_URL) {
+    const turn = { urls: process.env.TURN_URL };
+    if (process.env.TURN_USER) turn.username = process.env.TURN_USER;
+    if (process.env.TURN_PASS) turn.credential = process.env.TURN_PASS;
+    servers.push(turn);
+  }
+  return servers;
+}
+
+// --- Minimal Zero-Dependency RFC 6455 WebSocket Server ---
+class WsClient {
+  constructor(socket) {
+    this.socket = socket;
+    this.buffer = Buffer.alloc(0);
+    this.closed = false;
+    this.id = crypto.randomBytes(6).toString('hex');
+    this.role = null; // 'teacher' | 'student'
+    this.roomId = null;
+    this.name = '';
+    this.micOn = false;
+    this.camOn = false;
+    this.handRaised = false;
+
+    socket.on('data', (chunk) => this._onData(chunk));
+    socket.on('close', () => this._onClose());
+    socket.on('error', () => this._onClose());
+  }
+
+  send(obj) {
+    if (this.closed || this.socket.destroyed) return;
+    const payload = Buffer.from(JSON.stringify(obj), 'utf8');
+    const len = payload.length;
+    let header;
+    if (len < 126) {
+      header = Buffer.alloc(2);
+      header[0] = 0x81; // FIN + text frame
+      header[1] = len;
+    } else if (len < 65536) {
+      header = Buffer.alloc(4);
+      header[0] = 0x81;
+      header[1] = 126;
+      header.writeUInt16BE(len, 2);
+    } else {
+      header = Buffer.alloc(10);
+      header[0] = 0x81;
+      header[1] = 127;
+      header.writeBigUInt64BE(BigInt(len), 2);
+    }
+    try {
+      this.socket.write(Buffer.concat([header, payload]));
+    } catch (_) {
+      this._onClose();
+    }
+  }
+
+  close(code = 1000, reason = '') {
+    if (this.closed) return;
+    this.closed = true;
+    try {
+      const rBuf = Buffer.from(reason, 'utf8');
+      const frame = Buffer.alloc(4 + rBuf.length);
+      frame[0] = 0x88;
+      frame[1] = 2 + rBuf.length;
+      frame.writeUInt16BE(code, 2);
+      rBuf.copy(frame, 4);
+      this.socket.end(frame);
+    } catch (_) {
+      this.socket.destroy();
+    }
+    if (this.onDisconnect) this.onDisconnect(this);
+  }
+
+  _onClose() {
+    if (this.closed) return;
+    this.closed = true;
+    if (this.onDisconnect) this.onDisconnect(this);
+  }
+
+  _onData(chunk) {
+    this.buffer = Buffer.concat([this.buffer, chunk]);
+    while (this.buffer.length >= 2) {
+      const b0 = this.buffer[0];
+      const b1 = this.buffer[1];
+      const opcode = b0 & 0x0f;
+      const masked = (b1 & 0x80) !== 0;
+      let payloadLen = b1 & 0x7f;
+      let offset = 2;
+
+      if (payloadLen === 126) {
+        if (this.buffer.length < 4) return;
+        payloadLen = this.buffer.readUInt16BE(2);
+        offset = 4;
+      } else if (payloadLen === 127) {
+        if (this.buffer.length < 10) return;
+        payloadLen = Number(this.buffer.readBigUInt64BE(2));
+        offset = 10;
+      }
+
+      if (payloadLen > 1024 * 1024) {
+        this.close(1009, 'Message too large');
+        return;
+      }
+
+      const maskLen = masked ? 4 : 0;
+      if (this.buffer.length < offset + maskLen + payloadLen) return;
+
+      const maskKey = masked ? this.buffer.subarray(offset, offset + 4) : null;
+      const data = Buffer.from(this.buffer.subarray(offset + maskLen, offset + maskLen + payloadLen));
+      this.buffer = this.buffer.subarray(offset + maskLen + payloadLen);
+
+      if (masked && maskKey) {
+        for (let i = 0; i < data.length; i++) {
+          data[i] ^= maskKey[i % 4];
+        }
+      }
+
+      if (opcode === 0x8) {
+        this._onClose();
+        return;
+      } else if (opcode === 0x9) {
+        // Ping -> Pong
+        const pong = Buffer.alloc(2 + data.length);
+        pong[0] = 0x8a;
+        pong[1] = data.length;
+        data.copy(pong, 2);
+        if (!this.socket.destroyed) this.socket.write(pong);
+      } else if (opcode === 0x1 || opcode === 0x0) {
+        try {
+          const msg = JSON.parse(data.toString('utf8'));
+          if (this.onMessage) this.onMessage(this, msg);
+        } catch (_) {}
+      }
+    }
+  }
+}
+
+// --- Room State ---
+// roomId -> { id, password, maxStudents, locked, teacher: WsClient, students: Map<peerId, WsClient> }
+const rooms = new Map();
+
+function sanitizeRoomId(raw) {
+  return String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
+}
+
+function getRoomRoster(room) {
+  return Array.from(room.students.values()).map((s) => ({
+    id: s.id,
+    name: s.name,
+    micOn: s.micOn,
+    camOn: s.camOn,
+    handRaised: s.handRaised
+  }));
+}
+
+function broadcastRoom(room, obj, excludeId = null) {
+  if (room.teacher && room.teacher.id !== excludeId) room.teacher.send(obj);
+  for (const s of room.students.values()) {
+    if (s.id !== excludeId) s.send(obj);
+  }
+}
+
+function handleMessage(client, msg) {
+  if (!msg || typeof msg.type !== 'string') return;
+
+  switch (msg.type) {
+    case 'create_room': {
+      const roomId = sanitizeRoomId(msg.roomId) || ('TOAN-' + Math.floor(100 + Math.random() * 900));
+      if (rooms.has(roomId)) {
+        client.send({ type: 'error', message: 'Mã phòng đã tồn tại, vui lòng chọn mã khác.' });
+        return;
+      }
+      const password = String(msg.password || '').trim().slice(0, 32);
+      const maxStudents = Math.min(5, Math.max(1, parseInt(msg.maxStudents || '3', 10)));
+      client.role = 'teacher';
+      client.roomId = roomId;
+      client.name = String(msg.name || 'Thầy Hà').trim().slice(0, 40);
+
+      const room = {
+        id: roomId,
+        password,
+        maxStudents,
+        locked: false,
+        teacher: client,
+        teacherCamOn: Boolean(msg.camOn),
+        boardSharing: Boolean(msg.boardSharing),
+        boardTrackId: msg.boardTrackId || '',
+        camTrackId: msg.camTrackId || '',
+        students: new Map()
+      };
+      rooms.set(roomId, room);
+      client.send({
+        type: 'room_created',
+        roomId,
+        password,
+        maxStudents,
+        peerId: client.id,
+        iceServers: getIceServers()
+      });
+      break;
+    }
+
+    case 'join_room': {
+      const roomId = sanitizeRoomId(msg.roomId);
+      const room = rooms.get(roomId);
+      if (!room) {
+        client.send({ type: 'error', message: 'Không tìm thấy phòng học. Kiểm tra lại mã phòng.' });
+        return;
+      }
+      if (room.locked) {
+        client.send({ type: 'error', message: 'Phòng học đã bị khóa bởi giáo viên.' });
+        return;
+      }
+      if (room.password && String(msg.password || '').trim() !== room.password) {
+        client.send({ type: 'error', message: 'Mật khẩu phòng học chưa đúng.' });
+        return;
+      }
+      if (room.students.size >= room.maxStudents) {
+        client.send({ type: 'error', message: `Phòng đã đủ tối đa ${room.maxStudents} học sinh.` });
+        return;
+      }
+
+      client.role = 'student';
+      client.roomId = roomId;
+      client.name = String(msg.name || 'Học sinh').trim().slice(0, 40) || 'Học sinh';
+      client.micOn = Boolean(msg.micOn);
+      client.camOn = false; // Optional camera defaults OFF
+      client.handRaised = false;
+      room.students.set(client.id, client);
+
+      client.send({
+        type: 'joined_room',
+        roomId,
+        peerId: client.id,
+        teacherId: room.teacher.id,
+        teacherName: room.teacher.name,
+        teacherCamOn: room.teacherCamOn,
+        boardSharing: room.boardSharing,
+        boardTrackId: room.boardTrackId,
+        camTrackId: room.camTrackId,
+        iceServers: getIceServers()
+      });
+
+      room.teacher.send({
+        type: 'student_joined',
+        student: {
+          id: client.id,
+          name: client.name,
+          micOn: client.micOn,
+          camOn: client.camOn,
+          handRaised: client.handRaised
+        },
+        roster: getRoomRoster(room)
+      });
+      break;
+    }
+
+    case 'offer':
+    case 'answer':
+    case 'ice': {
+      const room = rooms.get(client.roomId);
+      if (!room || !msg.to) return;
+      const target = (room.teacher && room.teacher.id === msg.to)
+        ? room.teacher
+        : room.students.get(msg.to);
+      if (target) {
+        target.send({
+          type: msg.type,
+          from: client.id,
+          sdp: msg.sdp,
+          candidate: msg.candidate
+        });
+      }
+      break;
+    }
+
+    case 'board_state': {
+      const room = rooms.get(client.roomId);
+      if (!room || client.role !== 'teacher') return;
+      room.boardSharing = Boolean(msg.sharing);
+      broadcastRoom(room, {
+        type: 'board_state',
+        sharing: room.boardSharing
+      }, client.id);
+      break;
+    }
+
+    case 'teacher_cam_state': {
+      const room = rooms.get(client.roomId);
+      if (!room || client.role !== 'teacher') return;
+      if (typeof msg.camOn === 'boolean') room.teacherCamOn = msg.camOn;
+      if (typeof msg.boardTrackId === 'string') room.boardTrackId = msg.boardTrackId;
+      if (typeof msg.camTrackId === 'string') room.camTrackId = msg.camTrackId;
+      broadcastRoom(room, {
+        type: 'teacher_cam_state',
+        camOn: room.teacherCamOn,
+        boardTrackId: room.boardTrackId,
+        camTrackId: room.camTrackId
+      }, client.id);
+      break;
+    }
+
+    case 'media_state': {
+      const room = rooms.get(client.roomId);
+      if (!room) return;
+      if (typeof msg.micOn === 'boolean') client.micOn = msg.micOn;
+      if (typeof msg.camOn === 'boolean') client.camOn = msg.camOn;
+      broadcastRoom(room, {
+        type: 'roster_update',
+        roster: getRoomRoster(room)
+      });
+      break;
+    }
+
+    case 'raise_hand': {
+      const room = rooms.get(client.roomId);
+      if (!room || client.role !== 'student') return;
+      client.handRaised = Boolean(msg.raised);
+      broadcastRoom(room, {
+        type: 'hand_changed',
+        studentId: client.id,
+        studentName: client.name,
+        raised: client.handRaised,
+        roster: getRoomRoster(room)
+      });
+      break;
+    }
+
+    case 'chat': {
+      const room = rooms.get(client.roomId);
+      if (!room) return;
+      const text = String(msg.text || '').trim().slice(0, 500);
+      if (!text) return;
+      broadcastRoom(room, {
+        type: 'chat',
+        fromId: client.id,
+        fromName: client.name,
+        role: client.role,
+        text,
+        ts: Date.now()
+      });
+      break;
+    }
+
+    case 'teacher_action': {
+      const room = rooms.get(client.roomId);
+      if (!room || client.role !== 'teacher') return;
+      if (msg.action === 'lock_room') {
+        room.locked = Boolean(msg.locked);
+        client.send({ type: 'room_locked', locked: room.locked });
+      } else if (msg.action === 'mute_all') {
+        for (const s of room.students.values()) {
+          s.micOn = false;
+          s.send({ type: 'force_mute' });
+        }
+        client.send({ type: 'roster_update', roster: getRoomRoster(room) });
+      } else if (msg.action === 'mute_student' && msg.targetId) {
+        const s = room.students.get(msg.targetId);
+        if (s) {
+          s.micOn = false;
+          s.send({ type: 'force_mute' });
+          client.send({ type: 'roster_update', roster: getRoomRoster(room) });
+        }
+      } else if (msg.action === 'kick_student' && msg.targetId) {
+        const s = room.students.get(msg.targetId);
+        if (s) {
+          s.send({ type: 'kicked', message: 'Giáo viên đã mời bạn ra khỏi phòng.' });
+          room.students.delete(s.id);
+          s.roomId = null;
+          s.close(1000, 'Kicked');
+          client.send({ type: 'roster_update', roster: getRoomRoster(room) });
+        }
+      }
+      break;
+    }
+  }
+}
+
+function handleDisconnect(client) {
+  if (!client.roomId) return;
+  const room = rooms.get(client.roomId);
+  if (!room) return;
+
+  if (client.role === 'teacher') {
+    for (const s of room.students.values()) {
+      s.send({ type: 'room_closed', message: 'Thầy Hà đã kết thúc buổi học.' });
+      s.roomId = null;
+    }
+    rooms.delete(room.id);
+  } else if (client.role === 'student') {
+    room.students.delete(client.id);
+    if (room.teacher) {
+      room.teacher.send({
+        type: 'student_left',
+        studentId: client.id,
+        roster: getRoomRoster(room)
+      });
+    }
+  }
+}
+
+// --- HTTP Server ---
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml'
+};
+
+const server = http.createServer((req, res) => {
+  const urlPath = (req.url || '/').split('?')[0];
+  if (urlPath === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+    return;
+  }
+
+  let fileName = 'index.html';
+  if (urlPath === '/teacher' || urlPath === '/teacher.html') {
+    fileName = 'teacher.html';
+  } else if (urlPath !== '/' && urlPath !== '/index.html') {
+    const clean = path.normalize(urlPath).replace(/^(\.\.[\/\\])+/, '');
+    const candidate = path.join(PUBLIC_DIR, clean);
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      const ext = path.extname(candidate);
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      fs.createReadStream(candidate).pipe(res);
+      return;
+    }
+  }
+
+  const filePath = path.join(PUBLIC_DIR, fileName);
+  if (!fs.existsSync(filePath)) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  fs.createReadStream(filePath).pipe(res);
+});
+
+server.on('upgrade', (req, socket) => {
+  const key = req.headers['sec-websocket-key'];
+  if (!key) {
+    socket.destroy();
+    return;
+  }
+  const accept = crypto
+    .createHash('sha1')
+    .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+    .digest('base64');
+
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+    'Upgrade: websocket\r\n' +
+    'Connection: Upgrade\r\n' +
+    `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+  );
+
+  const client = new WsClient(socket);
+  client.onMessage = handleMessage;
+  client.onDisconnect = handleDisconnect;
+});
+
+server.listen(PORT, () => {
+  console.log(`[LopToanThayHa-Online] Running at http://localhost:${PORT}`);
+  console.log(`  - Student link: http://localhost:${PORT}/`);
+  console.log(`  - Teacher test: http://localhost:${PORT}/teacher`);
+});

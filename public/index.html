@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Lớp Toán Thầy Hà — Học Online</title>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --border: #dce3ef;
+      --text: #1b2230;
+      --sub: #647087;
+      --accent: #0078d4;
+      --accent-hover: #0062ad;
+      --danger: #dc3545;
+      --green: #22a94d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      overflow: hidden;
+    }
+    .join-wrap {
+      height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .join-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+      box-shadow: 0 10px 30px rgba(15, 25, 45, 0.08);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .logo {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 24px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand h1 { font-size: 19px; font-weight: 700; }
+    .brand p { font-size: 13px; color: var(--sub); margin-top: 2px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+    .field input {
+      width: 100%;
+      padding: 11px 13px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 15px;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--accent); }
+    .btn-primary {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .err-msg {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--danger);
+      text-align: center;
+      min-height: 18px;
+    }
+
+    /* Classroom view */
+    .room-wrap {
+      display: none;
+      flex-direction: column;
+      height: 100dvh;
+      background: #eef2f8;
+    }
+    .topbar {
+      height: 46px;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .stage {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: row;
+      gap: 12px;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      padding: 10px 14px;
+    }
+    .cam-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+      justify-content: flex-start;
+      height: 100%;
+      padding-top: 6px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .board-stage {
+      position: relative;
+      flex: 1;
+      height: 100%;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #teacherVideo {
+      max-width: 100%;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: transparent;
+      border-radius: 12px;
+    }
+    .waiting-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--sub);
+      font-size: 15px;
+      gap: 8px;
+      pointer-events: none;
+    }
+    #selfCamWrap {
+      position: relative;
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 3px solid #ffffff;
+      outline: 1.5px solid var(--border);
+      background: #1e293b;
+      display: none;
+      flex-shrink: 0;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+    }
+    #selfVideo { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    #teacherCamWrap {
+      position: relative;
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 3px solid #ffffff;
+      outline: 2px solid var(--accent);
+      background: #1e293b;
+      display: none;
+      flex-shrink: 0;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+    }
+    #teacherCamVideo { width: 100%; height: 100%; object-fit: cover; }
+    .cam-badge {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 4px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .speaking {
+      outline: 3px solid #22c55e !important;
+      box-shadow: 0 0 0 5px rgba(34, 197, 94, 0.35), 0 6px 18px rgba(34, 197, 94, 0.35) !important;
+      transition: box-shadow 0.12s ease, outline-color 0.12s ease;
+    }
+    .speak-icon {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #22c55e;
+      color: #fff;
+      font-size: 11px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      z-index: 3;
+    }
+    .speaking .speak-icon { display: flex; }
+
+    .controls {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 0 12px;
+      background: #ffffff;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .ctrl-btn {
+      border: 1px solid var(--border);
+      background: #f4f7fb;
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .ctrl-btn:hover { background: #e6edf7; }
+    .ctrl-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .ctrl-btn.warn { background: #f59e0b; border-color: #f59e0b; color: #111; }
+    .ctrl-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+    /* Chat drawer */
+    .chat-drawer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(320px, 88vw);
+      background: #ffffff;
+      border-left: 1px solid var(--border);
+      display: none;
+      flex-direction: column;
+      color: var(--text);
+      z-index: 20;
+      box-shadow: -8px 0 24px rgba(15, 23, 42, 0.08);
+    }
+    .chat-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .chat-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13px;
+      background: #f8fafd;
+    }
+    .chat-item {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      border-radius: 9px;
+      line-height: 1.4;
+    }
+    .chat-item b { color: var(--accent); }
+    .chat-item.teacher b { color: var(--green); }
+    .chat-form {
+      display: flex;
+      gap: 6px;
+      padding: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .chat-form input {
+      flex: 1;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #f4f7fb;
+      color: var(--text);
+      outline: none;
+    }
+    .chat-form button {
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="joinView" class="join-wrap">
+    <div class="join-card">
+      <div class="brand">
+        <div class="logo">∑</div>
+        <div>
+          <h1>Lớp Toán Thầy Hà</h1>
+          <p>Phòng học trực tuyến</p>
+        </div>
+      </div>
+      <div class="field">
+        <label>Họ và tên học sinh</label>
+        <input id="inpName" type="text" placeholder="Ví dụ: Nguyễn Minh Anh" maxlength="40" />
+      </div>
+      <div class="field">
+        <label>Mã phòng</label>
+        <input id="inpRoom" type="text" placeholder="Ví dụ: TOAN-123" maxlength="20" />
+      </div>
+      <div class="field">
+        <label>Mật khẩu phòng (nếu có)</label>
+        <input id="inpPass" type="password" placeholder="Nhập mật khẩu..." maxlength="32" />
+      </div>
+      <button id="btnJoin" class="btn-primary">Vào lớp học</button>
+      <div id="joinErr" class="err-msg"></div>
+    </div>
+  </div>
+
+  <div id="roomView" class="room-wrap">
+    <div class="topbar">
+      <div class="topbar-left">
+        <span class="dot"></span>
+        <strong id="lblRoomTitle">Phòng học</strong>
+        <span id="lblConnState" style="color:var(--sub);">• Đang kết nối...</span>
+      </div>
+      <div>
+        <button id="btnFullscreen" class="ctrl-btn" style="padding:5px 10px; font-size:12px;">⛶ Toàn màn hình</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div id="stuCamRail" class="cam-rail" style="display:none;">
+        <div id="teacherCamWrap">
+          <video id="teacherCamVideo" autoplay playsinline></video>
+          <div class="speak-icon">🎙</div>
+          <div class="cam-badge">Thầy Hà</div>
+        </div>
+        <div id="selfCamWrap">
+          <video id="selfVideo" autoplay muted playsinline></video>
+          <div class="speak-icon">🎙</div>
+          <div class="cam-badge">Em</div>
+        </div>
+      </div>
+
+      <div class="board-stage">
+        <video id="teacherVideo" autoplay playsinline></video>
+        <div id="waitOverlay" class="waiting-overlay">
+          <div style="font-size:36px;">📐</div>
+          <div style="font-weight:700;font-size:16px;color:var(--text);">Đã vào lớp — Đang chờ thầy chia sẻ bảng</div>
+          <div style="font-size:13px;">Trong lúc chờ, em có thể bật Mic hoặc Chat với thầy ở bên dưới</div>
+        </div>
+      </div>
+
+      <div id="chatDrawer" class="chat-drawer">
+        <div class="chat-head">
+          <span>💬 Trao đổi lớp học</span>
+          <button id="btnCloseChat" style="background:none;border:none;color:var(--text);font-size:16px;cursor:pointer;">✕</button>
+        </div>
+        <div id="chatList" class="chat-list"></div>
+        <form id="chatForm" class="chat-form">
+          <input id="chatInput" type="text" placeholder="Nhắn đáp án hoặc hỏi bài..." autocomplete="off" />
+          <button type="submit">Gửi</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="btnMic" class="ctrl-btn">🎤 Bật Mic</button>
+      <button id="btnCam" class="ctrl-btn">📷 Bật Camera</button>
+      <button id="btnHand" class="ctrl-btn">✋ Giơ tay</button>
+      <button id="btnChat" class="ctrl-btn">💬 Chat</button>
+      <button id="btnLeave" class="ctrl-btn danger">Rời lớp</button>
+    </div>
+  </div>
+
+  <script>
+    const qs = new URLSearchParams(location.search);
+    const inpName = document.getElementById('inpName');
+    const inpRoom = document.getElementById('inpRoom');
+    const inpPass = document.getElementById('inpPass');
+    const joinErr = document.getElementById('joinErr');
+
+    if (qs.get('room')) inpRoom.value = qs.get('room').toUpperCase();
+    if (qs.get('pass')) inpPass.value = qs.get('pass');
+
+    let ws = null;
+    let pc = null;
+    let myId = null;
+    let teacherId = null;
+    let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
+    let micStream = null;
+    let camStream = null;
+    let micOn = false;
+    let camOn = false;
+    let handRaised = false;
+    let audioSender = null;
+    let videoSender = null;
+    let boardTrackId = '';
+    let teacherCamTrackId = '';
+    let teacherCamOn = false;
+    let boardSharing = false;
+    const remoteVideoTracks = [];
+    let audioCtx = null;
+    let stopTeacherSpeakMon = null;
+    let stopSelfSpeakMon = null;
+
+    function monitorSpeaking(stream, targetEl) {
+      if (!stream || !targetEl) return () => {};
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const src = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+        const timer = setInterval(() => {
+          const track = stream.getAudioTracks()[0];
+          if (!track || !track.enabled || track.readyState !== 'live') {
+            targetEl.classList.remove('speaking');
+            return;
+          }
+          analyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / buf.length);
+          targetEl.classList.toggle('speaking', rms > 0.025);
+        }, 100);
+        return () => {
+          clearInterval(timer);
+          targetEl.classList.remove('speaking');
+          try { src.disconnect(); } catch (_) {}
+        };
+      } catch (_) {
+        return () => {};
+      }
+    }
+
+    function wsUrl() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${location.host}`;
+    }
+
+    function sendWs(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
+    }
+
+    async function ensureMicTrack() {
+      if (!micStream) {
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+      return micStream.getAudioTracks()[0];
+    }
+
+    async function ensureCamTrack() {
+      if (!camStream) {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15 } },
+          audio: false
+        });
+      }
+      return camStream.getVideoTracks()[0];
+    }
+
+    async function setupPeerConnection() {
+      if (pc) pc.close();
+      pc = new RTCPeerConnection({ iceServers });
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate && teacherId) {
+          sendWs({ type: 'ice', to: teacherId, candidate: e.candidate });
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        const st = pc.connectionState;
+        const lbl = document.getElementById('lblConnState');
+        if (st === 'connected') lbl.textContent = '• Đã kết nối trực tiếp';
+        else if (st === 'connecting') lbl.textContent = '• Đang bắt tay...';
+        else if (st === 'failed' || st === 'disconnected') lbl.textContent = '• Mạng yếu / đang nối lại...';
+      };
+
+      pc.ontrack = (e) => {
+        if (e.track.kind === 'audio') {
+          const vid = document.getElementById('teacherVideo');
+          if (!vid.srcObject) vid.srcObject = new MediaStream();
+          vid.srcObject.addTrack(e.track);
+          if (stopTeacherSpeakMon) stopTeacherSpeakMon();
+          stopTeacherSpeakMon = monitorSpeaking(new MediaStream([e.track]), document.getElementById('teacherCamWrap'));
+          return;
+        }
+        if (e.track.kind === 'video') {
+          const mid = e.transceiver ? e.transceiver.mid : '';
+          if (mid === '0' || (!remoteBoardTrack && mid !== '2')) {
+            remoteBoardTrack = e.track;
+          } else {
+            remoteTeacherCamTrack = e.track;
+          }
+          routeTeacherVideos();
+        }
+      };
+    }
+
+    let remoteBoardTrack = null;
+    let remoteTeacherCamTrack = null;
+
+    function routeTeacherVideos() {
+      const boardVid = document.getElementById('teacherVideo');
+      const camVid = document.getElementById('teacherCamVideo');
+      const camWrap = document.getElementById('teacherCamWrap');
+
+      if (remoteBoardTrack && boardSharing) {
+        if (!boardVid.srcObject) boardVid.srcObject = new MediaStream();
+        if (!boardVid.srcObject.getVideoTracks().includes(remoteBoardTrack)) {
+          boardVid.srcObject.getVideoTracks().forEach((t) => boardVid.srcObject.removeTrack(t));
+          boardVid.srcObject.addTrack(remoteBoardTrack);
+        }
+        boardVid.play().catch(() => {});
+        boardVid.style.display = 'block';
+        document.getElementById('waitOverlay').style.display = 'none';
+      } else {
+        boardVid.style.display = 'none';
+        document.getElementById('waitOverlay').style.display = 'flex';
+      }
+
+      if (remoteTeacherCamTrack && teacherCamOn) {
+        if (!camVid.srcObject) camVid.srcObject = new MediaStream();
+        if (!camVid.srcObject.getVideoTracks().includes(remoteTeacherCamTrack)) {
+          camVid.srcObject.getVideoTracks().forEach((t) => camVid.srcObject.removeTrack(t));
+          camVid.srcObject.addTrack(remoteTeacherCamTrack);
+        }
+        camVid.play().catch(() => {});
+        camWrap.style.display = 'block';
+      } else {
+        camWrap.style.display = 'none';
+      }
+      updateStuCamRail();
+    }
+
+    function updateStuCamRail() {
+      const rail = document.getElementById('stuCamRail');
+      const tShown = document.getElementById('teacherCamWrap').style.display !== 'none';
+      const sShown = document.getElementById('selfCamWrap').style.display !== 'none';
+      rail.style.display = (tShown || sShown) ? 'flex' : 'none';
+    }
+
+    async function renegotiateWithTeacher() {
+      if (!pc || !teacherId) return;
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendWs({ type: 'offer', to: teacherId, sdp: offer });
+    }
+
+    setInterval(() => {
+      if (!pc || pc.connectionState !== 'connected') return;
+      const vid = document.getElementById('teacherVideo');
+      const lbl = document.getElementById('lblConnState');
+      if (boardSharing && vid && vid.videoWidth > 0) {
+        lbl.textContent = `• Đang phát trực tiếp (${vid.videoWidth}×${vid.videoHeight})`;
+      } else {
+        lbl.textContent = '• Đã vào lớp (đang chờ thầy chia sẻ)';
+      }
+    }, 1000);
+
+    document.getElementById('btnJoin').onclick = () => {
+      const name = inpName.value.trim();
+      const room = inpRoom.value.trim().toUpperCase();
+      const pass = inpPass.value.trim();
+      if (!name || !room) {
+        joinErr.textContent = 'Vui lòng nhập đầy đủ Tên và Mã phòng.';
+        return;
+      }
+      joinErr.textContent = 'Đang vào lớp...';
+      ws = new WebSocket(wsUrl());
+      ws.onopen = () => {
+        sendWs({ type: 'join_room', roomId: room, password: pass, name, micOn: false });
+      };
+      ws.onerror = () => {
+        joinErr.textContent = 'Không kết nối được tới máy chủ lớp học.';
+      };
+      ws.onmessage = async (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'error') {
+          joinErr.textContent = msg.message;
+          ws.close();
+          return;
+        }
+        if (msg.type === 'joined_room') {
+          myId = msg.peerId;
+          teacherId = msg.teacherId;
+          teacherCamOn = Boolean(msg.teacherCamOn);
+          boardSharing = Boolean(msg.boardSharing);
+          boardTrackId = msg.boardTrackId || '';
+          teacherCamTrackId = msg.camTrackId || '';
+          if (msg.iceServers) iceServers = msg.iceServers;
+          document.getElementById('joinView').style.display = 'none';
+          document.getElementById('roomView').style.display = 'flex';
+          document.getElementById('lblRoomTitle').textContent = `Phòng ${msg.roomId} • ${msg.teacherName}`;
+          document.getElementById('lblConnState').textContent = '• Đã vào phòng, đang chờ tín hiệu từ thầy...';
+          await setupPeerConnection();
+          return;
+        }
+        if (msg.type === 'board_state') {
+          boardSharing = Boolean(msg.sharing);
+          routeTeacherVideos();
+          return;
+        }
+        if (msg.type === 'teacher_cam_state') {
+          teacherCamOn = Boolean(msg.camOn);
+          if (msg.boardTrackId) boardTrackId = msg.boardTrackId;
+          if (msg.camTrackId) teacherCamTrackId = msg.camTrackId;
+          routeTeacherVideos();
+          return;
+        }
+        if (msg.type === 'offer' && msg.from === teacherId) {
+          try {
+            document.getElementById('lblConnState').textContent = '• Đang thiết lập video...';
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            const transceivers = pc.getTransceivers();
+            const aTr = transceivers.find((t) => t.receiver && t.receiver.track && t.receiver.track.kind === 'audio');
+            if (aTr) {
+              aTr.direction = 'sendrecv';
+              audioSender = aTr.sender;
+            }
+            const vRecvTr = transceivers.find((t) => t.mid === '3');
+            if (vRecvTr) {
+              vRecvTr.direction = 'sendonly';
+              videoSender = vRecvTr.sender;
+            }
+            const ans = await pc.createAnswer();
+            await pc.setLocalDescription(ans);
+            sendWs({ type: 'answer', to: teacherId, sdp: ans });
+            document.getElementById('lblConnState').textContent = '• Đã trả lời, đang nối P2P...';
+          } catch (e) {
+            document.getElementById('lblConnState').textContent = '• Lỗi WebRTC: ' + e.message;
+          }
+        } else if (msg.type === 'answer' && msg.from === teacherId) {
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        } else if (msg.type === 'ice' && msg.candidate && pc) {
+          try { await pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {}
+        } else if (msg.type === 'force_mute') {
+          setMicState(false);
+          appendChat('Hệ thống', 'Thầy đã tắt Mic của bạn.', true);
+        } else if (msg.type === 'chat') {
+          appendChat(msg.fromName, msg.text, msg.role === 'teacher');
+        } else if (msg.type === 'kicked' || msg.type === 'room_closed') {
+          alert(msg.message || 'Phòng học đã kết thúc.');
+          location.reload();
+        }
+      };
+    };
+
+    async function setMicState(enable) {
+      const btn = document.getElementById('btnMic');
+      try {
+        if (enable) {
+          const track = await ensureMicTrack();
+          track.enabled = true;
+          await audioSender.replaceTrack(track);
+          if (stopSelfSpeakMon) stopSelfSpeakMon();
+          stopSelfSpeakMon = monitorSpeaking(micStream, document.getElementById('selfCamWrap'));
+          micOn = true;
+          btn.textContent = '🎤 Đang bật Mic';
+          btn.classList.add('active');
+        } else {
+          if (micStream) micStream.getAudioTracks().forEach((t) => (t.enabled = false));
+          if (stopSelfSpeakMon) { stopSelfSpeakMon(); stopSelfSpeakMon = null; }
+          micOn = false;
+          btn.textContent = '🎤 Bật Mic';
+          btn.classList.remove('active');
+        }
+        sendWs({ type: 'media_state', micOn, camOn });
+      } catch (err) {
+        alert('Không truy cập được Micro: ' + err.message);
+      }
+    }
+
+    async function setCamState(enable) {
+      const btn = document.getElementById('btnCam');
+      const wrap = document.getElementById('selfCamWrap');
+      const selfVid = document.getElementById('selfVideo');
+      try {
+        if (enable) {
+          const track = await ensureCamTrack();
+          track.enabled = true;
+          await videoSender.replaceTrack(track);
+          selfVid.srcObject = camStream;
+          wrap.style.display = 'block';
+          camOn = true;
+          btn.textContent = '📷 Đang bật Cam';
+          btn.classList.add('active');
+          updateStuCamRail();
+        } else {
+          if (camStream) {
+            camStream.getTracks().forEach((t) => t.stop());
+            camStream = null;
+          }
+          await videoSender.replaceTrack(null);
+          selfVid.srcObject = null;
+          wrap.style.display = 'none';
+          camOn = false;
+          btn.textContent = '📷 Bật Camera';
+          btn.classList.remove('active');
+          updateStuCamRail();
+        }
+        sendWs({ type: 'media_state', micOn, camOn });
+      } catch (err) {
+        alert('Không truy cập được Camera: ' + err.message);
+      }
+    }
+
+    document.getElementById('btnMic').onclick = () => setMicState(!micOn);
+    document.getElementById('btnCam').onclick = () => setCamState(!camOn);
+
+    document.getElementById('btnHand').onclick = () => {
+      handRaised = !handRaised;
+      const btn = document.getElementById('btnHand');
+      btn.classList.toggle('warn', handRaised);
+      btn.textContent = handRaised ? '✋ Đang giơ tay' : '✋ Giơ tay';
+      sendWs({ type: 'raise_hand', raised: handRaised });
+    };
+
+    const drawer = document.getElementById('chatDrawer');
+    document.getElementById('btnChat').onclick = () => {
+      drawer.style.display = drawer.style.display === 'flex' ? 'none' : 'flex';
+    };
+    document.getElementById('btnCloseChat').onclick = () => (drawer.style.display = 'none');
+
+    function appendChat(sender, text, isTeacher) {
+      const list = document.getElementById('chatList');
+      const div = document.createElement('div');
+      div.className = 'chat-item' + (isTeacher ? ' teacher' : '');
+      const b = document.createElement('b');
+      b.textContent = sender + ': ';
+      div.appendChild(b);
+      div.appendChild(document.createTextNode(text));
+      list.appendChild(div);
+      list.scrollTop = list.scrollHeight;
+    }
+
+    document.getElementById('chatForm').onsubmit = (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('chatInput');
+      const text = inp.value.trim();
+      if (!text) return;
+      sendWs({ type: 'chat', text });
+      inp.value = '';
+    };
+
+    document.getElementById('btnFullscreen').onclick = () => {
+      const st = document.querySelector('.stage');
+      if (!document.fullscreenElement) st.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    };
+
+    document.getElementById('btnLeave').onclick = () => {
+      if (ws) ws.close();
+      location.reload();
+    };
+  </script>
+</body>
+</html>
