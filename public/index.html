@@ -136,9 +136,24 @@
       border-color: #364154;
       color: #e2e8f0;
     }
-    .room-wrap.night-mode #btnCloseChat {
-      color: #e2e8f0 !important;
+    .room-wrap.pseudo-full .topbar { display: none; }
+    .room-wrap.pseudo-full .stage { padding: 0; }
+    #btnExitPseudoFull {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 60;
+      display: none;
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.25);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
     }
+    .room-wrap.pseudo-full #btnExitPseudoFull { display: block; }
     .topbar {
       min-height: 48px;
       padding: 6px 14px;
@@ -458,6 +473,7 @@
   </div>
 
   <div id="roomView" class="room-wrap">
+    <button id="btnExitPseudoFull">✕ Thoát toàn màn hình</button>
     <div class="topbar">
       <div class="topbar-left">
         <span class="dot"></span>
@@ -1114,10 +1130,39 @@
       applyEyeCareMode();
     };
 
+    document.getElementById('btnExitPseudoFull').onclick = () => {
+      document.getElementById('roomView').classList.remove('pseudo-full');
+    };
+
     document.getElementById('btnFullscreen').onclick = () => {
       const st = document.querySelector('.stage');
-      if (!document.fullscreenElement) st.requestFullscreen?.();
-      else document.exitFullscreen?.();
+      const vid = document.getElementById('teacherVideo');
+      const wrap = document.getElementById('roomView');
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fsEl) {
+        if (document.exitFullscreen) document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        return;
+      }
+      if (wrap.classList.contains('pseudo-full')) {
+        wrap.classList.remove('pseudo-full');
+        return;
+      }
+      if (st.requestFullscreen) {
+        st.requestFullscreen().catch(() => {
+          if (vid && vid.webkitEnterFullscreen && boardSharing) {
+            try { vid.webkitEnterFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); }
+          } else {
+            wrap.classList.add('pseudo-full');
+          }
+        });
+      } else if (st.webkitRequestFullscreen) {
+        try { st.webkitRequestFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); }
+      } else if (vid && vid.webkitEnterFullscreen && boardSharing) {
+        try { vid.webkitEnterFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); }
+      } else {
+        wrap.classList.add('pseudo-full');
+      }
     };
 
     window.addEventListener('beforeunload', () => {
