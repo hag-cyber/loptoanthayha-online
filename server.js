@@ -192,7 +192,8 @@ function handleMessage(client, msg) {
 
   switch (msg.type) {
     case 'create_room': {
-      const roomId = sanitizeRoomId(msg.roomId) || 'MAIN';
+      // Single unified room 'MAIN' so Teacher and Student are always synchronized by Password only
+      const roomId = 'MAIN';
       if (rooms.has(roomId)) {
         const oldRoom = rooms.get(roomId);
         for (const s of oldRoom.students.values()) {
@@ -232,7 +233,7 @@ function handleMessage(client, msg) {
     }
 
     case 'join_room': {
-      const roomId = sanitizeRoomId(msg.roomId) || 'MAIN';
+      const roomId = 'MAIN';
       const room = rooms.get(roomId);
       if (!room) {
         client.send({ type: 'error', message: 'Chưa mở lớp học. Vui lòng chờ giáo viên mở phòng.' });
@@ -467,7 +468,10 @@ const server = http.createServer((req, res) => {
     res.end('Not Found');
     return;
   }
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate'
+  });
   fs.createReadStream(filePath).pipe(res);
 });
 
