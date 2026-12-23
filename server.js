@@ -221,6 +221,7 @@ function handleMessage(client, msg) {
         locked: false,
         teacher: client,
         closeTimer: null,
+        kickedIds: new Set(),
         teacherCamOn: Boolean(msg.camOn),
         boardSharing: Boolean(msg.boardSharing),
         boardTrackId: msg.boardTrackId || '',
@@ -270,6 +271,10 @@ function handleMessage(client, msg) {
     case 'rejoin_signal': {
       const room = rooms.get('MAIN');
       if (!room) return;
+      if (msg.peerId && room.kickedIds && room.kickedIds.has(msg.peerId)) {
+        client.send({ type: 'kicked', message: 'Giáo viên đã mời bạn ra khỏi phòng.' });
+        return;
+      }
       client.role = 'student';
       client.roomId = 'MAIN';
       if (msg.peerId && typeof msg.peerId === 'string') {
@@ -466,13 +471,19 @@ function handleMessage(client, msg) {
         }
       } else if (msg.action === 'kick_student' && msg.targetId) {
         const s = room.students.get(msg.targetId);
+        if (room.kickedIds) room.kickedIds.add(msg.targetId);
         if (s) {
           s.send({ type: 'kicked', message: 'Giáo viên đã mời bạn ra khỏi phòng.' });
           room.students.delete(s.id);
           s.roomId = null;
-          s.close(1000, 'Kicked');
-          client.send({ type: 'roster_update', roster: getRoomRoster(room) });
+          // Give proxy 300ms to flush the 'kicked' message before closing socket
+          setTimeout(() => s.close(1000, 'Kicked'), 300);
         }
+        client.send({
+          type: 'student_left',
+          studentId: msg.targetId,
+          roster: getRoomRoster(room)
+        });
       }
       break;
     }

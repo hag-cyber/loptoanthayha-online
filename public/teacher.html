@@ -451,12 +451,26 @@
         mBtn.className = 'sec';
         mBtn.style.padding = '3px 7px';
         mBtn.textContent = 'Tắt mic';
-        mBtn.onclick = () => sendWs({ type: 'teacher_action', action: 'mute_student', targetId: s.id });
+        mBtn.onclick = () => {
+          sendWs({ type: 'teacher_action', action: 'mute_student', targetId: s.id });
+          mBtn.textContent = 'Đã tắt';
+          setTimeout(() => { mBtn.textContent = 'Tắt mic'; }, 1200);
+        };
         const kBtn = document.createElement('button');
         kBtn.className = 'danger';
         kBtn.style.padding = '3px 7px';
         kBtn.textContent = 'Mời ra';
-        kBtn.onclick = () => sendWs({ type: 'teacher_action', action: 'kick_student', targetId: s.id });
+        kBtn.onclick = () => {
+          sendWs({ type: 'teacher_action', action: 'kick_student', targetId: s.id });
+          const p = peers.get(s.id);
+          if (p) {
+            if (p.stopAudioMon) p.stopAudioMon();
+            try { p.pc.close(); } catch (_) {}
+            p.camBox.remove();
+            peers.delete(s.id);
+            updateCamRailVisibility();
+          }
+        };
         btns.appendChild(mBtn);
         btns.appendChild(kBtn);
         row.appendChild(btns);

@@ -749,6 +749,7 @@
           btn.classList.add('active');
         } else {
           if (micStream) micStream.getAudioTracks().forEach((t) => (t.enabled = false));
+          if (audioSender) { try { await audioSender.replaceTrack(null); } catch (_) {} }
           if (stopSelfSpeakMon) { stopSelfSpeakMon(); stopSelfSpeakMon = null; }
           micOn = false;
           btn.textContent = '🎤 Bật Mic';
