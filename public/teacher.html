@@ -179,7 +179,7 @@
       <span>Mật khẩu</span>
       <input id="inpPass" value="1234" placeholder="Mật khẩu" style="width:90px;" />
     </div>
-    <button id="btnStart">▶ Mở phòng</button>
+    <button id="btnStart">▶ Vào lớp học</button>
     <button id="btnShare" class="sec" disabled>📺 Chia sẻ màn hình</button>
     <button id="btnTeacherCam" class="sec" disabled>📷 Cam thầy</button>
     <button id="btnCopy" class="sec" disabled>🔗 Copy Link mời</button>
@@ -200,8 +200,8 @@
       <div class="board-box">
         <div id="emptyStage" class="empty-stage">
           <div style="font-size:34px;">🖥️</div>
-          <div id="emptyTitle" style="font-weight:600;color:#1b2434;">Chưa mở phòng học</div>
-          <div id="emptySub" style="font-size:13px;">Bấm <b>▶ Mở phòng</b> ở trên để học sinh vào lớp</div>
+          <div id="emptyTitle" style="font-weight:600;color:#1b2434;">Chưa vào lớp học</div>
+          <div id="emptySub" style="font-size:13px;">Bấm <b>▶ Vào lớp học</b> ở trên để bắt đầu buổi dạy</div>
         </div>
         <video id="preview" autoplay muted playsinline></video>
       </div>
@@ -464,7 +464,61 @@
       });
     }
 
+    async function endClassroomSession() {
+      roomActive = false;
+      if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      sendWs({ type: 'end_room' });
+      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+
+      for (const p of peers.values()) {
+        if (p.stopAudioMon) p.stopAudioMon();
+        try { p.pc.close(); } catch (_) {}
+        p.camBox.remove();
+      }
+      peers.clear();
+      if (stopTeacherAudioMon) { stopTeacherAudioMon(); stopTeacherAudioMon = null; }
+      if (boardStream) { boardStream.getTracks().forEach((t) => t.stop()); boardStream = null; boardTrack = null; }
+      if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; micTrack = null; }
+      if (teacherCamStream) { teacherCamStream.getTracks().forEach((t) => t.stop()); teacherCamStream = null; teacherCamTrack = null; }
+
+      boardSharing = false;
+      teacherCamOn = false;
+      roomLocked = false;
+      activeRoomId = '';
+
+      document.getElementById('preview').srcObject = null;
+      document.getElementById('teacherCamPreview').srcObject = null;
+      document.getElementById('teacherCamBox').style.display = 'none';
+      document.getElementById('emptyTitle').textContent = 'Đã kết thúc lớp học';
+      document.getElementById('emptySub').innerHTML = 'Bấm <b>▶ Vào lớp học</b> khi thầy muốn bắt đầu buổi dạy mới.';
+      document.getElementById('emptyStage').style.display = 'flex';
+      document.getElementById('inviteLink').textContent = 'Chưa mở phòng';
+      renderRoster([]);
+
+      const btnStart = document.getElementById('btnStart');
+      btnStart.textContent = '▶ Vào lớp học';
+      btnStart.classList.remove('danger');
+
+      const btnShare = document.getElementById('btnShare');
+      btnShare.textContent = '📺 Chia sẻ màn hình';
+      btnShare.classList.remove('danger');
+      btnShare.classList.add('sec');
+      btnShare.disabled = true;
+
+      document.getElementById('btnTeacherCam').textContent = '📷 Cam thầy';
+      document.getElementById('btnTeacherCam').disabled = true;
+      document.getElementById('btnCopy').disabled = true;
+      document.getElementById('btnMuteAll').disabled = true;
+      document.getElementById('btnLock').textContent = '🔒 Khóa phòng';
+      document.getElementById('btnLock').disabled = true;
+    }
+
     document.getElementById('btnStart').onclick = async () => {
+      if (roomActive) {
+        await endClassroomSession();
+        return;
+      }
       try {
         // Clean up any previous session before starting a new one
         if (ws) { try { ws.close(); } catch (_) {} ws = null; }
@@ -512,6 +566,9 @@
         if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         roomActive = true;
+        const btnStart = document.getElementById('btnStart');
+        btnStart.textContent = '⏹ Kết thúc lớp học';
+        btnStart.classList.add('danger');
 
         function openTeacherWs(isReconnect) {
           ws = new WebSocket(wsUrl());
