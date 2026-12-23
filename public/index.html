@@ -115,11 +115,13 @@
       color: #e2e8f0;
     }
     .topbar {
-      height: 46px;
-      padding: 0 14px;
+      min-height: 48px;
+      padding: 6px 14px;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       background: #ffffff;
       border-bottom: 1px solid var(--border);
       color: var(--text);
@@ -127,6 +129,8 @@
       flex-shrink: 0;
     }
     .topbar-left { display: flex; align-items: center; gap: 8px; }
+    .topbar-center { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+    .topbar-right { display: flex; align-items: center; gap: 6px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
     .stage {
       position: relative;
@@ -253,29 +257,18 @@
     }
     .speaking .speak-icon { display: flex; }
 
-    .controls {
-      height: 60px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      padding: 0 12px;
-      background: #ffffff;
-      border-top: 1px solid var(--border);
-      flex-shrink: 0;
-    }
     .ctrl-btn {
       border: 1px solid var(--border);
       background: #f4f7fb;
       color: var(--text);
-      padding: 9px 14px;
-      border-radius: 10px;
-      font-size: 13px;
+      padding: 6px 11px;
+      border-radius: 9px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       transition: all 0.15s ease;
     }
     .ctrl-btn:hover { background: #e6edf7; }
@@ -387,9 +380,16 @@
         <strong id="lblRoomTitle">Phòng học</strong>
         <span id="lblConnState" style="color:var(--sub);">• Đang kết nối...</span>
       </div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <button id="btnEyeCare" class="ctrl-btn active" style="padding:5px 10px; font-size:12px;">👁 Dịu mắt</button>
-        <button id="btnFullscreen" class="ctrl-btn" style="padding:5px 10px; font-size:12px;">⛶ Toàn màn hình</button>
+      <div class="topbar-center">
+        <button id="btnMic" class="ctrl-btn">🎤 Bật Mic</button>
+        <button id="btnCam" class="ctrl-btn">📷 Bật Camera</button>
+        <button id="btnHand" class="ctrl-btn">✋ Giơ tay</button>
+        <button id="btnChat" class="ctrl-btn">💬 Chat</button>
+        <button id="btnLeave" class="ctrl-btn danger">Rời lớp</button>
+      </div>
+      <div class="topbar-right">
+        <button id="btnEyeCare" class="ctrl-btn active">👁 Dịu mắt</button>
+        <button id="btnFullscreen" class="ctrl-btn">⛶ Toàn màn hình</button>
       </div>
     </div>
 
@@ -434,14 +434,6 @@
           <button type="submit">Gửi</button>
         </form>
       </div>
-    </div>
-
-    <div class="controls">
-      <button id="btnMic" class="ctrl-btn">🎤 Bật Mic</button>
-      <button id="btnCam" class="ctrl-btn">📷 Bật Camera</button>
-      <button id="btnHand" class="ctrl-btn">✋ Giơ tay</button>
-      <button id="btnChat" class="ctrl-btn">💬 Chat</button>
-      <button id="btnLeave" class="ctrl-btn danger">Rời lớp</button>
     </div>
   </div>
 
