@@ -114,6 +114,31 @@
       border-color: #364154;
       color: #e2e8f0;
     }
+    .room-wrap.night-mode .chat-drawer {
+      background: #1b2029;
+      border-color: #2f3847;
+      color: #e2e8f0;
+    }
+    .room-wrap.night-mode .chat-head,
+    .room-wrap.night-mode .chat-form {
+      border-color: #2f3847;
+    }
+    .room-wrap.night-mode .chat-list {
+      background: #151a22;
+    }
+    .room-wrap.night-mode .chat-item {
+      background: #232a37;
+      border-color: #323c4e;
+      color: #e2e8f0;
+    }
+    .room-wrap.night-mode .chat-form input {
+      background: #232a37;
+      border-color: #364154;
+      color: #e2e8f0;
+    }
+    .room-wrap.night-mode #btnCloseChat {
+      color: #e2e8f0 !important;
+    }
     .topbar {
       min-height: 48px;
       padding: 6px 14px;
@@ -276,20 +301,31 @@
     .ctrl-btn.warn { background: #f59e0b; border-color: #f59e0b; color: #111; }
     .ctrl-btn.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
 
-    /* Chat drawer */
+    /* Chat panel docked beside board (never covers shared content on desktop) */
     .chat-drawer {
-      position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      width: min(320px, 88vw);
+      position: relative;
+      width: 300px;
+      height: 100%;
+      flex-shrink: 0;
       background: #ffffff;
-      border-left: 1px solid var(--border);
+      border: 1px solid var(--border);
+      border-radius: 12px;
       display: none;
       flex-direction: column;
       color: var(--text);
-      z-index: 20;
-      box-shadow: -8px 0 24px rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+    }
+    @media (max-width: 680px) {
+      .chat-drawer {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(300px, 86vw);
+        border-radius: 0;
+        z-index: 20;
+      }
     }
     .chat-head {
       padding: 12px 14px;
