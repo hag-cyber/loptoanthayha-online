@@ -244,6 +244,9 @@
     let publicBaseUrl = '';
     let activeRoomId = '';
     let activeRoomPass = '';
+    let roomActive = false;
+    let hbTimer = null;
+    let reconnectTimer = null;
     const peers = new Map(); // studentId -> { pc, name, camBox, remoteVid, boardSender, camSender, stopAudioMon }
 
     function buildInviteLink(base, pass) {
@@ -506,72 +509,91 @@
         document.getElementById('emptyStage').style.display = 'flex';
         document.getElementById('preview').srcObject = null;
 
-        ws = new WebSocket(wsUrl());
-        ws.onopen = () => {
-          sendWs({
-            type: 'create_room',
-            roomId: 'MAIN',
-            password: document.getElementById('inpPass').value.trim(),
-            maxStudents: 3,
-            name: 'Thầy Hà',
-            camOn: teacherCamOn,
-            boardSharing: false,
-            boardTrackId: '',
-            camTrackId: teacherCamTrack ? teacherCamTrack.id : ''
-          });
-        };
-        ws.onmessage = async (ev) => {
-          const msg = JSON.parse(ev.data);
-          if (msg.type === 'room_created') {
-            if (msg.iceServers) iceServers = msg.iceServers;
-            activeRoomId = msg.roomId;
-            activeRoomPass = msg.password;
-            const base = publicBaseUrl || location.origin;
-            const link = buildInviteLink(base, msg.password);
-            document.getElementById('inviteLink').textContent = link;
-            document.getElementById('btnShare').disabled = false;
-            document.getElementById('btnTeacherCam').disabled = false;
-            document.getElementById('btnCopy').disabled = false;
-            document.getElementById('btnMuteAll').disabled = false;
-            document.getElementById('btnLock').disabled = false;
-            document.getElementById('btnCopy').onclick = () => {
-              const curBase = publicBaseUrl || location.origin;
-              const curLink = buildInviteLink(curBase, activeRoomPass);
-              navigator.clipboard.writeText(curLink);
-              const b = document.getElementById('btnCopy');
-              b.textContent = '✅ Đã copy link!';
-              setTimeout(() => { b.textContent = '🔗 Copy Link mời'; }, 2000);
-            };
-          } else if (msg.type === 'student_joined') {
-            renderRoster(msg.roster);
-            await connectStudentPeer(msg.student);
-          } else if (msg.type === 'student_left') {
-            const p = peers.get(msg.studentId);
-            if (p) {
-              if (p.stopAudioMon) p.stopAudioMon();
-              p.pc.close();
-              p.camBox.remove();
-              peers.delete(msg.studentId);
+        if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
+        if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+        roomActive = true;
+
+        function openTeacherWs(isReconnect) {
+          ws = new WebSocket(wsUrl());
+          ws.onopen = () => {
+            if (hbTimer) clearInterval(hbTimer);
+            hbTimer = setInterval(() => sendWs({ type: 'hb' }), 15000);
+            sendWs({
+              type: isReconnect ? 'reclaim_room' : 'create_room',
+              roomId: 'MAIN',
+              password: document.getElementById('inpPass').value.trim(),
+              maxStudents: 3,
+              name: 'Thầy Hà',
+              camOn: teacherCamOn,
+              boardSharing: boardSharing,
+              boardTrackId: boardTrack ? boardTrack.id : '',
+              camTrackId: teacherCamTrack ? teacherCamTrack.id : ''
+            });
+          };
+          ws.onclose = () => {
+            if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
+            if (roomActive) {
+              reconnectTimer = setTimeout(() => openTeacherWs(true), 2000);
             }
-            renderRoster(msg.roster);
-          } else if (msg.type === 'roster_update' || msg.type === 'hand_changed') {
-            renderRoster(msg.roster);
-          } else if (msg.type === 'answer') {
-            const p = peers.get(msg.from);
-            if (p) await p.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-          } else if (msg.type === 'ice' && msg.candidate) {
-            const p = peers.get(msg.from);
-            if (p) { try { await p.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {} }
-          } else if (msg.type === 'chat') {
-            const div = document.createElement('div');
-            div.className = 'chat-msg';
-            div.innerHTML = `<b>${msg.fromName}:</b> `;
-            div.appendChild(document.createTextNode(msg.text));
-            const cl = document.getElementById('chatList');
-            cl.appendChild(div);
-            cl.scrollTop = cl.scrollHeight;
-          }
-        };
+          };
+          ws.onmessage = async (ev) => {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'hb_ack' || msg.type === 'room_reclaimed') {
+              if (msg.roster) renderRoster(msg.roster);
+              return;
+            }
+            if (msg.type === 'room_created') {
+              if (msg.iceServers) iceServers = msg.iceServers;
+              activeRoomId = msg.roomId;
+              activeRoomPass = msg.password;
+              const base = publicBaseUrl || location.origin;
+              const link = buildInviteLink(base, msg.password);
+              document.getElementById('inviteLink').textContent = link;
+              document.getElementById('btnShare').disabled = false;
+              document.getElementById('btnTeacherCam').disabled = false;
+              document.getElementById('btnCopy').disabled = false;
+              document.getElementById('btnMuteAll').disabled = false;
+              document.getElementById('btnLock').disabled = false;
+              document.getElementById('btnCopy').onclick = () => {
+                const curBase = publicBaseUrl || location.origin;
+                const curLink = buildInviteLink(curBase, activeRoomPass);
+                navigator.clipboard.writeText(curLink);
+                const b = document.getElementById('btnCopy');
+                b.textContent = '✅ Đã copy link!';
+                setTimeout(() => { b.textContent = '🔗 Copy Link mời'; }, 2000);
+              };
+            } else if (msg.type === 'student_joined') {
+              renderRoster(msg.roster);
+              await connectStudentPeer(msg.student);
+            } else if (msg.type === 'student_left') {
+              const p = peers.get(msg.studentId);
+              if (p) {
+                if (p.stopAudioMon) p.stopAudioMon();
+                p.pc.close();
+                p.camBox.remove();
+                peers.delete(msg.studentId);
+              }
+              renderRoster(msg.roster);
+            } else if (msg.type === 'roster_update' || msg.type === 'hand_changed') {
+              renderRoster(msg.roster);
+            } else if (msg.type === 'answer') {
+              const p = peers.get(msg.from);
+              if (p) await p.pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+            } else if (msg.type === 'ice' && msg.candidate) {
+              const p = peers.get(msg.from);
+              if (p) { try { await p.pc.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (_) {} }
+            } else if (msg.type === 'chat') {
+              const div = document.createElement('div');
+              div.className = 'chat-msg';
+              div.innerHTML = `<b>${msg.fromName}:</b> `;
+              div.appendChild(document.createTextNode(msg.text));
+              const cl = document.getElementById('chatList');
+              cl.appendChild(div);
+              cl.scrollTop = cl.scrollHeight;
+            }
+          };
+        }
+        openTeacherWs(false);
       } catch (err) {
         alert('Lỗi mở phòng: ' + err.message);
       }

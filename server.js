@@ -190,12 +190,18 @@ function broadcastRoom(room, obj, excludeId = null) {
 function handleMessage(client, msg) {
   if (!msg || typeof msg.type !== 'string') return;
 
+  if (msg.type === 'hb') {
+    client.send({ type: 'hb_ack' });
+    return;
+  }
+
   switch (msg.type) {
     case 'create_room': {
       // Single unified room 'MAIN' so Teacher and Student are always synchronized by Password only
       const roomId = 'MAIN';
       if (rooms.has(roomId)) {
         const oldRoom = rooms.get(roomId);
+        if (oldRoom.closeTimer) { clearTimeout(oldRoom.closeTimer); oldRoom.closeTimer = null; }
         for (const s of oldRoom.students.values()) {
           s.send({ type: 'room_closed', message: 'Giáo viên đã mở lại phòng học.' });
           s.roomId = null;
@@ -214,6 +220,7 @@ function handleMessage(client, msg) {
         maxStudents,
         locked: false,
         teacher: client,
+        closeTimer: null,
         teacherCamOn: Boolean(msg.camOn),
         boardSharing: Boolean(msg.boardSharing),
         boardTrackId: msg.boardTrackId || '',
@@ -229,6 +236,70 @@ function handleMessage(client, msg) {
         peerId: client.id,
         iceServers: getIceServers()
       });
+      break;
+    }
+
+    case 'reclaim_room': {
+      const room = rooms.get('MAIN');
+      if (!room) {
+        // Recreate room seamlessly if server restarted
+        handleMessage(client, { ...msg, type: 'create_room' });
+        return;
+      }
+      if (room.closeTimer) {
+        clearTimeout(room.closeTimer);
+        room.closeTimer = null;
+      }
+      client.role = 'teacher';
+      client.roomId = 'MAIN';
+      client.name = String(msg.name || 'Thầy Hà').trim().slice(0, 40);
+      room.teacher = client;
+      client.send({
+        type: 'room_reclaimed',
+        roomId: room.id,
+        peerId: client.id,
+        roster: getRoomRoster(room)
+      });
+      // Notify existing students of teacher's new WS peerId (keeps existing WebRTC intact!)
+      for (const s of room.students.values()) {
+        s.send({ type: 'teacher_reconnected', teacherId: client.id });
+      }
+      break;
+    }
+
+    case 'rejoin_signal': {
+      const room = rooms.get('MAIN');
+      if (!room) return;
+      client.role = 'student';
+      client.roomId = 'MAIN';
+      if (msg.peerId && typeof msg.peerId === 'string') {
+        client.id = msg.peerId.slice(0, 32);
+      }
+      client.name = String(msg.name || 'Học sinh').trim().slice(0, 40) || 'Học sinh';
+      client.micOn = Boolean(msg.micOn);
+      client.camOn = Boolean(msg.camOn);
+      client.handRaised = Boolean(msg.handRaised);
+      room.students.set(client.id, client);
+      client.send({
+        type: 'signal_rejoined',
+        teacherId: room.teacher ? room.teacher.id : null
+      });
+      if (room.teacher) {
+        room.teacher.send({ type: 'roster_update', roster: getRoomRoster(room) });
+      }
+      break;
+    }
+
+    case 'end_room': {
+      const room = rooms.get(client.roomId);
+      if (!room || client.role !== 'teacher') return;
+      if (room.closeTimer) { clearTimeout(room.closeTimer); room.closeTimer = null; }
+      for (const s of room.students.values()) {
+        s.send({ type: 'room_closed', message: 'Thầy Hà đã kết thúc buổi học.' });
+        s.roomId = null;
+      }
+      rooms.delete(room.id);
+      client.roomId = null;
       break;
     }
 
@@ -414,19 +485,31 @@ function handleDisconnect(client) {
   if (!room) return;
 
   if (client.role === 'teacher') {
-    for (const s of room.students.values()) {
-      s.send({ type: 'room_closed', message: 'Thầy Hà đã kết thúc buổi học.' });
-      s.roomId = null;
-    }
-    rooms.delete(room.id);
+    if (room.teacher !== client) return; // Already reclaimed by new WS
+    room.teacher = null;
+    // 60-second grace period so brief proxy/network WS resets never kick students out
+    if (room.closeTimer) clearTimeout(room.closeTimer);
+    room.closeTimer = setTimeout(() => {
+      const cur = rooms.get(room.id);
+      if (cur && !cur.teacher) {
+        for (const s of cur.students.values()) {
+          s.send({ type: 'room_closed', message: 'Thầy Hà đã kết thúc buổi học.' });
+          s.roomId = null;
+        }
+        rooms.delete(cur.id);
+      }
+    }, 60000);
   } else if (client.role === 'student') {
-    room.students.delete(client.id);
-    if (room.teacher) {
-      room.teacher.send({
-        type: 'student_left',
-        studentId: client.id,
-        roster: getRoomRoster(room)
-      });
+    const cur = room.students.get(client.id);
+    if (cur === client) {
+      room.students.delete(client.id);
+      if (room.teacher) {
+        room.teacher.send({
+          type: 'student_left',
+          studentId: client.id,
+          roster: getRoomRoster(room)
+        });
+      }
     }
   }
 }

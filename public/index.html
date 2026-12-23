@@ -454,6 +454,10 @@
     let audioCtx = null;
     let stopTeacherSpeakMon = null;
     let stopSelfSpeakMon = null;
+    let hbTimer = null;
+    let rejoinedInRoom = false;
+    let studentName = '';
+    let intentionalLeave = false;
 
     function monitorSpeaking(stream, targetEl) {
       if (!stream || !targetEl) return () => {};
@@ -618,29 +622,41 @@
       }
     }, 1000);
 
-    document.getElementById('btnJoin').onclick = () => {
-      const name = inpName.value.trim();
-      const pass = inpPass.value.trim();
-      if (!name) {
-        joinErr.textContent = 'Vui lòng nhập Tên học sinh.';
-        return;
-      }
-      joinErr.textContent = 'Đang vào lớp...';
+    function connectStudentWs(isReconnect) {
       ws = new WebSocket(wsUrl());
       ws.onopen = () => {
-        sendWs({ type: 'join_room', roomId: 'MAIN', password: pass, name, micOn: false });
+        if (hbTimer) clearInterval(hbTimer);
+        hbTimer = setInterval(() => sendWs({ type: 'hb' }), 15000);
+        if (isReconnect && myId) {
+          sendWs({ type: 'rejoin_signal', peerId: myId, name: studentName, micOn, camOn, handRaised });
+        } else {
+          sendWs({ type: 'join_room', roomId: 'MAIN', password: inpPass.value.trim(), name: studentName, micOn: false });
+        }
       };
       ws.onerror = () => {
-        joinErr.textContent = 'Không kết nối được tới máy chủ lớp học.';
+        if (!rejoinedInRoom) joinErr.textContent = 'Không kết nối được tới máy chủ lớp học.';
+      };
+      ws.onclose = () => {
+        if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
+        if (rejoinedInRoom && !intentionalLeave) {
+          setTimeout(() => connectStudentWs(true), 2000);
+        }
       };
       ws.onmessage = async (ev) => {
         const msg = JSON.parse(ev.data);
+        if (msg.type === 'hb_ack') return;
+        if (msg.type === 'teacher_reconnected' || msg.type === 'signal_rejoined') {
+          if (msg.teacherId) teacherId = msg.teacherId;
+          return;
+        }
         if (msg.type === 'error') {
           joinErr.textContent = msg.message;
+          intentionalLeave = true;
           ws.close();
           return;
         }
         if (msg.type === 'joined_room') {
+          rejoinedInRoom = true;
           myId = msg.peerId;
           teacherId = msg.teacherId;
           teacherCamOn = Boolean(msg.teacherCamOn);
@@ -699,10 +715,24 @@
         } else if (msg.type === 'chat') {
           appendChat(msg.fromName, msg.text, msg.role === 'teacher');
         } else if (msg.type === 'kicked' || msg.type === 'room_closed') {
+          intentionalLeave = true;
           alert(msg.message || 'Phòng học đã kết thúc.');
           location.reload();
         }
       };
+    }
+
+    document.getElementById('btnJoin').onclick = () => {
+      const name = inpName.value.trim();
+      if (!name) {
+        joinErr.textContent = 'Vui lòng nhập Tên học sinh.';
+        return;
+      }
+      studentName = name;
+      intentionalLeave = false;
+      rejoinedInRoom = false;
+      joinErr.textContent = 'Đang vào lớp...';
+      connectStudentWs(false);
     };
 
     async function setMicState(enable) {
@@ -843,6 +873,7 @@
     };
 
     document.getElementById('btnLeave').onclick = () => {
+      intentionalLeave = true;
       if (ws) ws.close();
       location.reload();
     };
