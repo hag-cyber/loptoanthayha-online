@@ -835,7 +835,7 @@
       };
     }
 
-    document.getElementById('btnJoin').onclick = () => {
+    document.getElementById('btnJoin').onclick = async () => {
       const name = inpName.value.trim();
       if (!name) {
         joinErr.textContent = 'Vui lòng nhập Tên học sinh.';
@@ -844,6 +844,33 @@
       studentName = name;
       intentionalLeave = false;
       rejoinedInRoom = false;
+      joinErr.textContent = 'Đang xin quyền Micro & Camera...';
+
+      // Request Mic & Camera permission immediately on join so Teacher can toggle them seamlessly
+      try {
+        const av = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15 } }
+        });
+        const aTrack = av.getAudioTracks()[0];
+        const vTrack = av.getVideoTracks()[0];
+        if (aTrack) {
+          aTrack.enabled = false;
+          micStream = new MediaStream([aTrack]);
+        }
+        if (vTrack) {
+          // Stop initial camera track to turn off webcam LED while keeping granted permission
+          vTrack.stop();
+        }
+      } catch (_) {
+        // Fallback: try audio-only if device has no webcam
+        try {
+          const aOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          aOnly.getAudioTracks().forEach((t) => (t.enabled = false));
+          micStream = aOnly;
+        } catch (__) {}
+      }
+
       joinErr.textContent = 'Đang vào lớp...';
       connectStudentWs(false);
     };
