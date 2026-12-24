@@ -930,6 +930,8 @@
       }
       peers.clear();
       if (stopTeacherAudioMon) { stopTeacherAudioMon(); stopTeacherAudioMon = null; }
+      if (screenDrawTimer) { clearInterval(screenDrawTimer); screenDrawTimer = null; }
+      if (rawScreenStream) { rawScreenStream.getTracks().forEach((t) => t.stop()); rawScreenStream = null; }
       if (ipadDirectActive) {
         ipadDirectActive = false;
         try { window.chrome.webview.postMessage({ type: 'stop_ipad_stream' }); } catch (_) {}
@@ -1240,9 +1242,20 @@
       }
     } catch (_) {}
 
+    let rawScreenStream = null;
+    let screenDrawTimer = null;
+
     async function stopScreenShare() {
       boardSharing = false;
       ipadDirectActive = false;
+      if (screenDrawTimer) {
+        clearInterval(screenDrawTimer);
+        screenDrawTimer = null;
+      }
+      if (rawScreenStream) {
+        rawScreenStream.getTracks().forEach((t) => t.stop());
+        rawScreenStream = null;
+      }
       if (isEmbeddedV2) {
         try { window.chrome.webview.postMessage({ type: 'stop_ipad_stream' }); } catch (_) {}
       }
@@ -1252,7 +1265,7 @@
       }
       boardTrack = null;
       document.getElementById('preview').srcObject = null;
-      document.getElementById('preview').style.display = 'block';
+      document.getElementById('preview').style.display = 'none';
       ipadCanvas.style.display = 'none';
       document.getElementById('emptyTitle').textContent = 'Đã dừng chia sẻ — Đang ở màn hình chờ';
       document.getElementById('emptySub').innerHTML = 'Bấm <b>📺 Chia sẻ iPad</b> để phát bảng iPad trực tiếp.';
@@ -1269,8 +1282,8 @@
 
     async function startOtherScreenShare() {
       try {
-        if (ipadDirectActive) await stopScreenShare();
-        boardStream = await navigator.mediaDevices.getDisplayMedia({
+        if (boardSharing) await stopScreenShare();
+        rawScreenStream = await navigator.mediaDevices.getDisplayMedia({
           video: {
             width: { ideal: 2560 },
             height: { ideal: 1920 },
@@ -1279,13 +1292,44 @@
           },
           audio: false
         });
+        const rawTrack = rawScreenStream.getVideoTracks()[0];
+        if (!rawTrack) return;
+        rawTrack.onended = () => stopScreenShare();
+
+        const srcVid = document.getElementById('preview');
+        srcVid.srcObject = rawScreenStream;
+        srcVid.style.display = 'none';
+        await srcVid.play().catch(() => {});
+
+        // Lock output frame rigidly to 1440x1080 (4:3, matching iPad) using centered contain/letterbox
+        const CW = 1440;
+        const CH = 1080;
+        ipadCanvas.width = CW;
+        ipadCanvas.height = CH;
+        const drawLockedFrame = () => {
+          const vw = srcVid.videoWidth || 0;
+          const vh = srcVid.videoHeight || 0;
+          if (vw <= 0 || vh <= 0) return;
+          ipadCtx.fillStyle = '#ffffff';
+          ipadCtx.fillRect(0, 0, CW, CH);
+          const scale = Math.min(CW / vw, CH / vh);
+          const dw = Math.round(vw * scale);
+          const dh = Math.round(vh * scale);
+          const dx = Math.round((CW - dw) / 2);
+          const dy = Math.round((CH - dh) / 2);
+          ipadCtx.drawImage(srcVid, dx, dy, dw, dh);
+          ipadHasFrame = true;
+        };
+        drawLockedFrame();
+        if (screenDrawTimer) clearInterval(screenDrawTimer);
+        screenDrawTimer = setInterval(drawLockedFrame, 50); // 20 FPS
+
+        boardStream = ipadCanvas.captureStream(20);
         boardTrack = boardStream.getVideoTracks()[0];
         if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
-        boardTrack.onended = () => stopScreenShare();
         boardSharing = true;
-        ipadCanvas.style.display = 'none';
-        document.getElementById('preview').style.display = 'block';
-        document.getElementById('preview').srcObject = new MediaStream([boardTrack]);
+        ipadDirectActive = false;
+        ipadCanvas.style.display = 'block';
         document.getElementById('emptyStage').style.display = 'none';
         const btn = document.getElementById('btnShare');
         btn.textContent = '⏹ Dừng chia sẻ';
