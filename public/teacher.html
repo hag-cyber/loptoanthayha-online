@@ -164,6 +164,32 @@
     .side { background: var(--panel); border-left: 1px solid var(--panel-border); display: flex; flex-direction: column; padding: 12px; gap: 10px; min-height: 0; }
     .card { background: #f8fafd; border: 1px solid var(--panel-border); border-radius: 12px; padding: 11px; }
     .card-title { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--sub); margin-bottom: 6px; }
+    .timer-pill {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      background: #eef6ff;
+      border: 1px solid #bfdbfe;
+      color: #1d4ed8;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .timer-pill.warn { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    select.dur-sel {
+      border: 1px solid transparent;
+      background: #fff;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 5px 4px;
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
     .stu-item {
       display: flex;
       flex-direction: column;
@@ -228,8 +254,18 @@
     </div>
     <div class="input-group">
       <span>MK</span>
-      <input id="inpPass" value="1234" placeholder="Mật khẩu" style="width:62px;" />
+      <input id="inpPass" value="1234" placeholder="Mật khẩu" style="width:54px;" />
     </div>
+    <div id="durWrap" class="input-group" title="Thời lượng giữ phòng khi mất mạng">
+      <select id="selDuration" class="dur-sel">
+        <option value="60">60p</option>
+        <option value="90">90p</option>
+        <option value="120" selected>120p</option>
+        <option value="180">180p</option>
+      </select>
+    </div>
+    <span id="roomTimerPill" class="timer-pill" title="Thời gian còn lại của lớp học">⏱ 02:00:00</span>
+    <button id="btnExtend" class="sec" style="display:none;" title="Gia hạn thêm 30 phút">+30p</button>
     <button id="btnStart">▶ Vào lớp</button>
     <button id="btnShare" class="sec" disabled>📺 Chia sẻ iPad</button>
     <button id="btnShareOther" class="sec" style="display:none;" disabled title="Chia sẻ cửa sổ khác">🖥️ Khác</button>
@@ -337,8 +373,64 @@
     let activeRoomId = '';
     let activeRoomPass = '';
     let roomActive = false;
+    let roomExpiresAt = 0;
+    let roomDurationMin = 120;
+    let countdownTimer = null;
     let hbTimer = null;
     let reconnectTimer = null;
+    const TEACHER_SESSION_KEY = 'thayha_teacher_session';
+
+    function saveTeacherSession() {
+      try {
+        if (!roomActive || !roomExpiresAt) {
+          localStorage.removeItem(TEACHER_SESSION_KEY);
+          return;
+        }
+        localStorage.setItem(TEACHER_SESSION_KEY, JSON.stringify({
+          roomActive: true,
+          password: activeRoomPass || document.getElementById('inpPass').value.trim(),
+          expiresAt: roomExpiresAt,
+          durationMinutes: roomDurationMin
+        }));
+      } catch (_) {}
+    }
+
+    function clearTeacherSession() {
+      try { localStorage.removeItem(TEACHER_SESSION_KEY); } catch (_) {}
+    }
+
+    function formatCountdown(ms) {
+      const total = Math.max(0, Math.floor(ms / 1000));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(h)}:${pad(m)}:${pad(s)}`;
+    }
+
+    function updateCountdownUI() {
+      const pill = document.getElementById('roomTimerPill');
+      const btnExt = document.getElementById('btnExtend');
+      const durWrap = document.getElementById('durWrap');
+      if (!roomActive || !roomExpiresAt) {
+        pill.style.display = 'none';
+        btnExt.style.display = 'none';
+        durWrap.style.display = 'flex';
+        return;
+      }
+      durWrap.style.display = 'none';
+      pill.style.display = 'inline-flex';
+      btnExt.style.display = 'inline-block';
+      const rem = roomExpiresAt - Date.now();
+      pill.textContent = `⏱ ${formatCountdown(rem)}`;
+      pill.classList.toggle('warn', rem <= 5 * 60 * 1000);
+    }
+
+    function startCountdownTimer() {
+      if (countdownTimer) clearInterval(countdownTimer);
+      updateCountdownUI();
+      countdownTimer = setInterval(updateCountdownUI, 1000);
+    }
     const peers = new Map(); // studentId -> { pc, name, camBox, remoteVid, boardSender, camSender, stopAudioMon }
 
     function buildInviteLink(base, pass) {
@@ -760,6 +852,10 @@
 
     async function endClassroomSession() {
       roomActive = false;
+      roomExpiresAt = 0;
+      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+      clearTeacherSession();
+      updateCountdownUI();
       if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       sendWs({ type: 'end_room' });
@@ -825,11 +921,34 @@
       document.getElementById('btnLock').disabled = true;
     }
 
-    document.getElementById('btnStart').onclick = async () => {
-      if (roomActive) {
-        await endClassroomSession();
-        return;
-      }
+    function enableClassroomControls(password) {
+      activeRoomId = 'MAIN';
+      activeRoomPass = password;
+      const base = publicBaseUrl || location.origin;
+      const link = buildInviteLink(base, password);
+      document.getElementById('inviteLink').textContent = link;
+      document.getElementById('btnShare').disabled = false;
+      document.getElementById('btnShareOther').disabled = false;
+      document.getElementById('btnTeacherCam').disabled = false;
+      document.getElementById('btnCopy').disabled = false;
+      document.getElementById('btnMuteAll').disabled = false;
+      document.getElementById('btnLock').disabled = false;
+      document.getElementById('btnCopy').onclick = () => {
+        const curBase = publicBaseUrl || location.origin;
+        const curLink = buildInviteLink(curBase, activeRoomPass);
+        navigator.clipboard.writeText(curLink);
+        const b = document.getElementById('btnCopy');
+        b.textContent = '✅ Đã copy';
+        setTimeout(() => { b.textContent = '🔗 Copy Link'; }, 2000);
+      };
+    }
+
+    document.getElementById('btnExtend').onclick = () => {
+      if (!roomActive) return;
+      sendWs({ type: 'extend_room', addMinutes: 30 });
+    };
+
+    async function startOrResumeTeacherSession(savedSession = null) {
       try {
         // Clean up any previous session before starting a new one
         if (ws) { try { ws.close(); } catch (_) {} ws = null; }
@@ -840,9 +959,18 @@
         }
         peers.clear();
         if (stopTeacherAudioMon) { stopTeacherAudioMon(); stopTeacherAudioMon = null; }
-        if (boardStream) { boardStream.getTracks().forEach((t) => t.stop()); boardStream = null; boardTrack = null; }
+        if (boardStream && !savedSession) { boardStream.getTracks().forEach((t) => t.stop()); boardStream = null; boardTrack = null; }
         if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; micTrack = null; }
-        boardSharing = false;
+        if (!savedSession) boardSharing = false;
+
+        if (savedSession && savedSession.password) {
+          document.getElementById('inpPass').value = savedSession.password;
+          roomExpiresAt = Number(savedSession.expiresAt) || 0;
+          roomDurationMin = Number(savedSession.durationMinutes) || 120;
+        } else {
+          roomDurationMin = parseInt(document.getElementById('selDuration').value || '120', 10) || 120;
+          roomExpiresAt = Date.now() + roomDurationMin * 60 * 1000;
+        }
 
         try {
           micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -864,7 +992,7 @@
           bMic.disabled = false;
         }
 
-        // Try enabling Teacher Camera in top-right corner by default (optional if no webcam)
+        // Try enabling Teacher Camera by default (optional if no webcam)
         try {
           teacherCamStream = await navigator.mediaDevices.getUserMedia({
             video: { width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 15 } },
@@ -881,7 +1009,9 @@
           updateCamRailVisibility();
         }
 
-        document.getElementById('emptyTitle').textContent = 'Phòng học đã mở — Đang ở màn hình chờ';
+        document.getElementById('emptyTitle').textContent = savedSession
+          ? 'Đã khôi phục lớp học — Đang nối lại học sinh...'
+          : 'Phòng học đã mở — Đang ở màn hình chờ';
         document.getElementById('emptySub').innerHTML = 'Học sinh đã có thể vào lớp. Bấm <b>📺 Chia sẻ iPad</b> khi thầy muốn chiếu iPad.';
         document.getElementById('emptyStage').style.display = 'flex';
         document.getElementById('preview').srcObject = null;
@@ -889,6 +1019,9 @@
         if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
         roomActive = true;
+        activeRoomPass = document.getElementById('inpPass').value.trim();
+        saveTeacherSession();
+        startCountdownTimer();
         const btnStart = document.getElementById('btnStart');
         btnStart.textContent = '■ Kết thúc';
         btnStart.classList.add('danger');
@@ -903,6 +1036,8 @@
               roomId: 'MAIN',
               password: document.getElementById('inpPass').value.trim(),
               maxStudents: 3,
+              durationMinutes: roomDurationMin,
+              expiresAt: roomExpiresAt,
               name: 'Thầy Hà',
               camOn: teacherCamOn,
               boardSharing: boardSharing,
@@ -912,37 +1047,62 @@
           };
           ws.onclose = () => {
             if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
-            if (roomActive) {
+            if (roomActive && (!roomExpiresAt || Date.now() < roomExpiresAt)) {
               reconnectTimer = setTimeout(() => openTeacherWs(true), 2000);
             }
           };
           ws.onmessage = async (ev) => {
             const msg = JSON.parse(ev.data);
-            if (msg.type === 'hb_ack' || msg.type === 'room_reclaimed') {
-              if (msg.roster) renderRoster(msg.roster);
+            if (msg.type === 'hb_ack') return;
+            if (msg.type === 'room_extended') {
+              if (msg.expiresAt) roomExpiresAt = msg.expiresAt;
+              if (msg.durationMinutes) roomDurationMin = msg.durationMinutes;
+              saveTeacherSession();
+              updateCountdownUI();
+              return;
+            }
+            if (msg.type === 'room_closed') {
+              await endClassroomSession();
+              document.getElementById('emptyTitle').textContent = msg.message || 'Buổi học đã kết thúc';
+              return;
+            }
+            if (msg.type === 'room_reclaimed') {
+              if (msg.iceServers) iceServers = msg.iceServers;
+              if (msg.expiresAt) roomExpiresAt = msg.expiresAt;
+              if (msg.durationMinutes) roomDurationMin = msg.durationMinutes;
+              if (typeof msg.locked === 'boolean') {
+                roomLocked = msg.locked;
+                document.getElementById('btnLock').textContent = roomLocked ? '🔓 Mở khóa' : '🔒 Khóa';
+              }
+              saveTeacherSession();
+              startCountdownTimer();
+              enableClassroomControls(msg.password || document.getElementById('inpPass').value.trim());
+              if (msg.roster) {
+                renderRoster(msg.roster);
+                // Rebuild WebRTC for any student waiting in room without an active peer connection
+                for (const s of msg.roster) {
+                  const existing = peers.get(s.id);
+                  if (!existing || !existing.pc || existing.pc.connectionState === 'failed' || existing.pc.connectionState === 'closed') {
+                    removeStudentPeer(s.id);
+                    await connectStudentPeer(s);
+                  }
+                }
+              }
               return;
             }
             if (msg.type === 'room_created') {
               if (msg.iceServers) iceServers = msg.iceServers;
-              activeRoomId = msg.roomId;
-              activeRoomPass = msg.password;
-              const base = publicBaseUrl || location.origin;
-              const link = buildInviteLink(base, msg.password);
-              document.getElementById('inviteLink').textContent = link;
-              document.getElementById('btnShare').disabled = false;
-              document.getElementById('btnShareOther').disabled = false;
-              document.getElementById('btnTeacherCam').disabled = false;
-              document.getElementById('btnCopy').disabled = false;
-              document.getElementById('btnMuteAll').disabled = false;
-              document.getElementById('btnLock').disabled = false;
-              document.getElementById('btnCopy').onclick = () => {
-                const curBase = publicBaseUrl || location.origin;
-                const curLink = buildInviteLink(curBase, activeRoomPass);
-                navigator.clipboard.writeText(curLink);
-                const b = document.getElementById('btnCopy');
-                b.textContent = '✅ Đã copy';
-                setTimeout(() => { b.textContent = '🔗 Copy Link'; }, 2000);
-              };
+              if (msg.expiresAt) roomExpiresAt = msg.expiresAt;
+              if (msg.durationMinutes) roomDurationMin = msg.durationMinutes;
+              saveTeacherSession();
+              startCountdownTimer();
+              enableClassroomControls(msg.password);
+            } else if (msg.type === 'student_reconnected') {
+              renderRoster(msg.roster);
+              if (msg.student) {
+                removeStudentPeer(msg.student.id);
+                await connectStudentPeer(msg.student);
+              }
             } else if (msg.type === 'student_joined') {
               renderRoster(msg.roster);
               playChime('join');
@@ -996,11 +1156,32 @@
             }
           };
         }
-        openTeacherWs(false);
+        openTeacherWs(Boolean(savedSession));
       } catch (err) {
         alert('Lỗi mở phòng: ' + err.message);
       }
+    }
+
+    document.getElementById('btnStart').onclick = async () => {
+      if (roomActive) {
+        await endClassroomSession();
+        return;
+      }
+      await startOrResumeTeacherSession(null);
     };
+
+    // Auto-resume active classroom session if teacher reloaded / reopened within the scheduled duration
+    try {
+      const rawSess = localStorage.getItem(TEACHER_SESSION_KEY);
+      if (rawSess) {
+        const parsed = JSON.parse(rawSess);
+        if (parsed && parsed.roomActive && parsed.expiresAt && Number(parsed.expiresAt) > Date.now()) {
+          startOrResumeTeacherSession(parsed);
+        } else {
+          localStorage.removeItem(TEACHER_SESSION_KEY);
+        }
+      }
+    } catch (_) {}
 
     async function stopScreenShare() {
       boardSharing = false;

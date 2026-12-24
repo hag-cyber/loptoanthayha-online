@@ -189,6 +189,50 @@ function broadcastRoom(room, obj, excludeId = null) {
   }
 }
 
+function scheduleRoomExpiry(room) {
+  if (room.expiryTimer) {
+    clearTimeout(room.expiryTimer);
+    room.expiryTimer = null;
+  }
+  const remaining = room.expiresAt - Date.now();
+  if (remaining <= 0) {
+    for (const s of room.students.values()) {
+      s.send({ type: 'room_closed', message: 'Buổi học đã hết thời gian.' });
+      s.roomId = null;
+      setTimeout(() => s.close(1000, 'Room expired'), 300);
+    }
+    if (room.teacher) {
+      room.teacher.send({ type: 'room_closed', message: 'Buổi học đã hết thời gian.' });
+      room.teacher.roomId = null;
+    }
+    room.students.clear();
+    rooms.delete(room.id);
+    return;
+  }
+  // Cap setTimeout delay at 24h safe int32 max
+  const delay = Math.min(remaining, 2147483647);
+  room.expiryTimer = setTimeout(() => {
+    const cur = rooms.get(room.id);
+    if (cur === room) {
+      if (Date.now() < room.expiresAt) {
+        scheduleRoomExpiry(room);
+      } else {
+        for (const s of cur.students.values()) {
+          s.send({ type: 'room_closed', message: 'Buổi học đã hết thời gian.' });
+          s.roomId = null;
+          setTimeout(() => s.close(1000, 'Room expired'), 300);
+        }
+        if (cur.teacher) {
+          cur.teacher.send({ type: 'room_closed', message: 'Buổi học đã hết thời gian.' });
+          cur.teacher.roomId = null;
+        }
+        cur.students.clear();
+        rooms.delete(cur.id);
+      }
+    }
+  }, delay);
+}
+
 function handleMessage(client, msg) {
   if (!msg || typeof msg.type !== 'string') return;
   client.lastSeen = Date.now();
@@ -208,28 +252,63 @@ function handleMessage(client, msg) {
     case 'create_room': {
       // Single unified room 'MAIN' so Teacher and Student are always synchronized by Password only
       const roomId = 'MAIN';
-      if (rooms.has(roomId)) {
-        const oldRoom = rooms.get(roomId);
-        if (oldRoom.closeTimer) { clearTimeout(oldRoom.closeTimer); oldRoom.closeTimer = null; }
-        for (const s of oldRoom.students.values()) {
+      const password = String(msg.password || '').trim().slice(0, 32);
+      const maxStudents = Math.min(5, Math.max(1, parseInt(msg.maxStudents || '3', 10)));
+      const durationMinutes = Math.min(360, Math.max(15, parseInt(msg.durationMinutes || '120', 10) || 120));
+
+      // If an active unexpired room with the same password exists, reclaim it instead of kicking students!
+      if (rooms.has(roomId) && !msg.forceNew) {
+        const existing = rooms.get(roomId);
+        if (Date.now() < existing.expiresAt && existing.password === password) {
+          client.role = 'teacher';
+          client.roomId = roomId;
+          client.name = String(msg.name || 'Thầy Hà').trim().slice(0, 40);
+          existing.teacher = client;
+          if (typeof msg.boardSharing === 'boolean') existing.boardSharing = msg.boardSharing;
+          if (typeof msg.camOn === 'boolean') existing.teacherCamOn = msg.camOn;
+          if (typeof msg.boardTrackId === 'string') existing.boardTrackId = msg.boardTrackId;
+          if (typeof msg.camTrackId === 'string') existing.camTrackId = msg.camTrackId;
+          client.send({
+            type: 'room_reclaimed',
+            roomId,
+            password: existing.password,
+            expiresAt: existing.expiresAt,
+            durationMinutes: existing.durationMinutes,
+            locked: existing.locked,
+            peerId: client.id,
+            roster: getRoomRoster(existing),
+            iceServers: getIceServers()
+          });
+          for (const s of existing.students.values()) {
+            s.send({ type: 'teacher_reconnected', teacherId: client.id, expiresAt: existing.expiresAt });
+          }
+          return;
+        }
+        if (existing.expiryTimer) { clearTimeout(existing.expiryTimer); existing.expiryTimer = null; }
+        for (const s of existing.students.values()) {
           s.send({ type: 'room_closed', message: 'Giáo viên đã mở lại phòng học.' });
           s.roomId = null;
         }
         rooms.delete(roomId);
       }
-      const password = String(msg.password || '').trim().slice(0, 32);
-      const maxStudents = Math.min(5, Math.max(1, parseInt(msg.maxStudents || '3', 10)));
+
       client.role = 'teacher';
       client.roomId = roomId;
       client.name = String(msg.name || 'Thầy Hà').trim().slice(0, 40);
+
+      const savedExp = (msg.expiresAt && Number(msg.expiresAt) > Date.now())
+        ? Number(msg.expiresAt)
+        : (Date.now() + durationMinutes * 60 * 1000);
 
       const room = {
         id: roomId,
         password,
         maxStudents,
+        durationMinutes,
+        expiresAt: savedExp,
+        expiryTimer: null,
         locked: false,
         teacher: client,
-        closeTimer: null,
         kickedIds: new Set(),
         teacherCamOn: Boolean(msg.camOn),
         boardSharing: Boolean(msg.boardSharing),
@@ -238,11 +317,14 @@ function handleMessage(client, msg) {
         students: new Map()
       };
       rooms.set(roomId, room);
+      scheduleRoomExpiry(room);
       client.send({
         type: 'room_created',
         roomId,
         password,
         maxStudents,
+        durationMinutes: room.durationMinutes,
+        expiresAt: room.expiresAt,
         peerId: client.id,
         iceServers: getIceServers()
       });
@@ -251,14 +333,14 @@ function handleMessage(client, msg) {
 
     case 'reclaim_room': {
       const room = rooms.get('MAIN');
-      if (!room) {
-        // Recreate room seamlessly if server restarted
-        handleMessage(client, { ...msg, type: 'create_room' });
+      if (!room || Date.now() >= room.expiresAt) {
+        // Recreate room seamlessly with saved expiresAt if server restarted
+        if (msg.expiresAt && Number(msg.expiresAt) > Date.now()) {
+          handleMessage(client, { ...msg, type: 'create_room' });
+        } else {
+          client.send({ type: 'room_not_found' });
+        }
         return;
-      }
-      if (room.closeTimer) {
-        clearTimeout(room.closeTimer);
-        room.closeTimer = null;
       }
       client.role = 'teacher';
       client.roomId = 'MAIN';
@@ -271,19 +353,42 @@ function handleMessage(client, msg) {
       client.send({
         type: 'room_reclaimed',
         roomId: room.id,
+        password: room.password,
+        expiresAt: room.expiresAt,
+        durationMinutes: room.durationMinutes,
+        locked: room.locked,
         peerId: client.id,
-        roster: getRoomRoster(room)
+        roster: getRoomRoster(room),
+        iceServers: getIceServers()
       });
-      // Notify existing students of teacher's new WS peerId (keeps existing WebRTC intact!)
+      // Notify existing students of teacher's new WS peerId
       for (const s of room.students.values()) {
-        s.send({ type: 'teacher_reconnected', teacherId: client.id });
+        s.send({ type: 'teacher_reconnected', teacherId: client.id, expiresAt: room.expiresAt });
       }
+      break;
+    }
+
+    case 'extend_room': {
+      const room = rooms.get(client.roomId) || rooms.get('MAIN');
+      if (!room || client.role !== 'teacher') return;
+      const addMin = Math.min(180, Math.max(5, parseInt(msg.addMinutes || '30', 10) || 30));
+      room.expiresAt = Math.max(room.expiresAt, Date.now()) + addMin * 60 * 1000;
+      room.durationMinutes = (room.durationMinutes || 120) + addMin;
+      scheduleRoomExpiry(room);
+      broadcastRoom(room, {
+        type: 'room_extended',
+        expiresAt: room.expiresAt,
+        durationMinutes: room.durationMinutes
+      });
       break;
     }
 
     case 'rejoin_signal': {
       const room = rooms.get('MAIN');
-      if (!room) return;
+      if (!room || Date.now() >= room.expiresAt) {
+        client.send({ type: 'room_closed', message: 'Buổi học đã kết thúc hoặc chưa mở.' });
+        return;
+      }
       if (msg.peerId && room.kickedIds && room.kickedIds.has(msg.peerId)) {
         client.send({ type: 'kicked', message: 'Giáo viên đã mời bạn ra khỏi phòng.' });
         return;
@@ -301,10 +406,26 @@ function handleMessage(client, msg) {
       room.students.set(client.id, client);
       client.send({
         type: 'signal_rejoined',
-        teacherId: room.teacher ? room.teacher.id : null
+        teacherId: room.teacher ? room.teacher.id : null,
+        teacherName: room.teacher ? room.teacher.name : 'Thầy Hà',
+        expiresAt: room.expiresAt,
+        boardSharing: room.boardSharing,
+        teacherCamOn: room.teacherCamOn,
+        iceServers: getIceServers()
       });
       if (room.teacher) {
-        room.teacher.send({ type: 'roster_update', roster: getRoomRoster(room) });
+        room.teacher.send({
+          type: 'student_reconnected',
+          student: {
+            id: client.id,
+            name: client.name,
+            micOn: client.micOn,
+            camOn: client.camOn,
+            handRaised: client.handRaised,
+            device: client.device || ''
+          },
+          roster: getRoomRoster(room)
+        });
       }
       break;
     }
@@ -312,7 +433,7 @@ function handleMessage(client, msg) {
     case 'end_room': {
       const room = rooms.get(client.roomId) || rooms.get('MAIN');
       if (!room || client.role !== 'teacher') return;
-      if (room.closeTimer) { clearTimeout(room.closeTimer); room.closeTimer = null; }
+      if (room.expiryTimer) { clearTimeout(room.expiryTimer); room.expiryTimer = null; }
       for (const s of room.students.values()) {
         s.send({ type: 'room_closed', message: 'Thầy Hà đã kết thúc buổi học.' });
         s.roomId = null;
@@ -357,8 +478,9 @@ function handleMessage(client, msg) {
         type: 'joined_room',
         roomId,
         peerId: client.id,
-        teacherId: room.teacher.id,
-        teacherName: room.teacher.name,
+        teacherId: room.teacher ? room.teacher.id : null,
+        teacherName: room.teacher ? room.teacher.name : 'Thầy Hà',
+        expiresAt: room.expiresAt,
         teacherCamOn: room.teacherCamOn,
         boardSharing: room.boardSharing,
         boardTrackId: room.boardTrackId,
@@ -366,18 +488,20 @@ function handleMessage(client, msg) {
         iceServers: getIceServers()
       });
 
-      room.teacher.send({
-        type: 'student_joined',
-        student: {
-          id: client.id,
-          name: client.name,
-          micOn: client.micOn,
-          camOn: client.camOn,
-          handRaised: client.handRaised,
-          device: client.device
-        },
-        roster: getRoomRoster(room)
-      });
+      if (room.teacher) {
+        room.teacher.send({
+          type: 'student_joined',
+          student: {
+            id: client.id,
+            name: client.name,
+            micOn: client.micOn,
+            camOn: client.camOn,
+            handRaised: client.handRaised,
+            device: client.device
+          },
+          roster: getRoomRoster(room)
+        });
+      }
       break;
     }
 
@@ -533,18 +657,10 @@ function handleDisconnect(client) {
   if (client.role === 'teacher') {
     if (room.teacher !== client) return; // Already reclaimed by new WS
     room.teacher = null;
-    // 60-second grace period so brief proxy/network WS resets never kick students out
-    if (room.closeTimer) clearTimeout(room.closeTimer);
-    room.closeTimer = setTimeout(() => {
-      const cur = rooms.get(room.id);
-      if (cur && !cur.teacher) {
-        for (const s of cur.students.values()) {
-          s.send({ type: 'room_closed', message: 'Thầy Hà đã kết thúc buổi học.' });
-          s.roomId = null;
-        }
-        rooms.delete(cur.id);
-      }
-    }, 60000);
+    // Keep room alive until expiresAt! Never kick students when teacher drops network.
+    for (const s of room.students.values()) {
+      s.send({ type: 'teacher_offline', expiresAt: room.expiresAt });
+    }
   } else if (client.role === 'student') {
     const cur = room.students.get(client.id);
     if (cur === client) {

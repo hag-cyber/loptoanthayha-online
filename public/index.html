@@ -664,6 +664,24 @@
     let rejoinedInRoom = false;
     let studentName = '';
     let intentionalLeave = false;
+    let roomExpiresAt = 0;
+    const STU_SESSION_KEY = 'thayha_student_session';
+
+    function saveStudentSession() {
+      try {
+        if (!myId || !studentName || !roomExpiresAt) return;
+        sessionStorage.setItem(STU_SESSION_KEY, JSON.stringify({
+          peerId: myId,
+          name: studentName,
+          password: inpPass.value.trim(),
+          expiresAt: roomExpiresAt
+        }));
+      } catch (_) {}
+    }
+
+    function clearStudentSession() {
+      try { sessionStorage.removeItem(STU_SESSION_KEY); } catch (_) {}
+    }
 
     function showCenterModal({ icon = '🔔', title = 'Thông báo', msg = '', confirmText = 'Đồng ý', cancelText = '', onConfirm = null, onCancel = null }) {
       const backdrop = document.getElementById('centerModal');
@@ -936,8 +954,39 @@
       ws.onmessage = async (ev) => {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'hb_ack') return;
-        if (msg.type === 'teacher_reconnected' || msg.type === 'signal_rejoined') {
+        if (msg.type === 'teacher_offline') {
+          if (msg.expiresAt) roomExpiresAt = msg.expiresAt;
+          document.getElementById('lblConnState').textContent = '• Thầy đang kết nối lại... (phòng vẫn mở)';
+          return;
+        }
+        if (msg.type === 'room_extended') {
+          if (msg.expiresAt) roomExpiresAt = msg.expiresAt;
+          saveStudentSession();
+          return;
+        }
+        if (msg.type === 'teacher_reconnected') {
           if (msg.teacherId) teacherId = msg.teacherId;
+          if (msg.expiresAt) roomExpiresAt = msg.expiresAt;
+          document.getElementById('lblConnState').textContent = '• Thầy đã vào lại, đang nối lại hình ảnh...';
+          saveStudentSession();
+          await setupPeerConnection();
+          return;
+        }
+        if (msg.type === 'signal_rejoined') {
+          rejoinedInRoom = true;
+          if (msg.teacherId) teacherId = msg.teacherId;
+          if (msg.expiresAt) roomExpiresAt = msg.expiresAt;
+          if (msg.iceServers) iceServers = msg.iceServers;
+          if (typeof msg.boardSharing === 'boolean') boardSharing = msg.boardSharing;
+          if (typeof msg.teacherCamOn === 'boolean') teacherCamOn = msg.teacherCamOn;
+          document.getElementById('joinView').style.display = 'none';
+          document.getElementById('roomView').style.display = 'flex';
+          document.getElementById('lblRoomTitle').textContent = `${msg.teacherName || 'Thầy Hà'}`;
+          document.getElementById('lblConnState').textContent = msg.teacherId
+            ? '• Đã kết nối lại, đang tải hình ảnh...'
+            : '• Thầy đang kết nối lại... (phòng vẫn mở)';
+          saveStudentSession();
+          await setupPeerConnection();
           return;
         }
         if (msg.type === 'error') {
@@ -950,6 +999,7 @@
           rejoinedInRoom = true;
           myId = msg.peerId;
           teacherId = msg.teacherId;
+          roomExpiresAt = msg.expiresAt || 0;
           teacherCamOn = Boolean(msg.teacherCamOn);
           boardSharing = Boolean(msg.boardSharing);
           boardTrackId = msg.boardTrackId || '';
@@ -957,11 +1007,14 @@
           remoteBoardTrack = null;
           remoteTeacherCamTrack = null;
           if (msg.iceServers) iceServers = msg.iceServers;
+          saveStudentSession();
           document.getElementById('joinView').style.display = 'none';
           document.getElementById('roomView').style.display = 'flex';
           document.getElementById('chatList').innerHTML = '';
           document.getElementById('lblRoomTitle').textContent = `${msg.teacherName}`;
-          document.getElementById('lblConnState').textContent = '• Đã vào phòng, đang chờ tín hiệu từ thầy...';
+          document.getElementById('lblConnState').textContent = msg.teacherId
+            ? '• Đã vào phòng, đang chờ tín hiệu từ thầy...'
+            : '• Thầy đang kết nối lại... (phòng vẫn mở)';
           await setupPeerConnection();
           return;
         }
@@ -1039,6 +1092,7 @@
         } else if (msg.type === 'kicked' || msg.type === 'room_closed') {
           intentionalLeave = true;
           rejoinedInRoom = false;
+          clearStudentSession();
           if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
           if (pc) { try { pc.close(); } catch (_) {} pc = null; }
           if (ws) { try { ws.close(); } catch (_) {} ws = null; }
@@ -1319,10 +1373,30 @@
 
     document.getElementById('btnLeave').onclick = () => {
       intentionalLeave = true;
+      clearStudentSession();
       sendWs({ type: 'leave_room' });
       if (ws) ws.close();
       location.reload();
     };
+
+    // Auto-resume student session on page reload / brief drop within scheduled duration
+    try {
+      const rawStu = sessionStorage.getItem(STU_SESSION_KEY);
+      if (rawStu) {
+        const s = JSON.parse(rawStu);
+        if (s && s.peerId && s.name && s.expiresAt && Number(s.expiresAt) > Date.now()) {
+          myId = s.peerId;
+          studentName = s.name;
+          roomExpiresAt = Number(s.expiresAt);
+          if (s.password) inpPass.value = s.password;
+          inpName.value = s.name;
+          rejoinedInRoom = true;
+          connectStudentWs(true);
+        } else {
+          clearStudentSession();
+        }
+      }
+    } catch (_) {}
   </script>
 </body>
 </html>
