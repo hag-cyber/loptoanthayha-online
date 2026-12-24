@@ -137,23 +137,86 @@
       color: #e2e8f0;
     }
     .room-wrap.pseudo-full .topbar { display: none; }
-    .room-wrap.pseudo-full .stage { padding: 0; }
-    #btnExitPseudoFull {
+    .room-wrap.pseudo-full .stage,
+    .stage:fullscreen,
+    .stage:-webkit-full-screen {
+      padding: 0;
+      gap: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #1a202c;
+    }
+    .room-wrap:not(.night-mode).pseudo-full .stage,
+    .room-wrap:not(.night-mode) .stage:fullscreen,
+    .room-wrap:not(.night-mode) .stage:-webkit-full-screen {
+      background: #dce4ef;
+    }
+    .room-wrap.pseudo-full .cam-rail,
+    .stage:fullscreen .cam-rail,
+    .stage:-webkit-full-screen .cam-rail {
       position: fixed;
-      top: 10px;
-      right: 10px;
+      top: 14px;
+      left: 14px;
+      height: auto;
+      padding: 0;
+      gap: 10px;
+      z-index: 40;
+      pointer-events: none;
+    }
+    .room-wrap.pseudo-full #teacherCamWrap,
+    .room-wrap.pseudo-full #selfCamWrap,
+    .stage:fullscreen #teacherCamWrap,
+    .stage:fullscreen #selfCamWrap,
+    .stage:-webkit-full-screen #teacherCamWrap,
+    .stage:-webkit-full-screen #selfCamWrap {
+      width: 78px;
+      height: 78px;
+      border-width: 2.5px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.28);
+      opacity: 0.96;
+      pointer-events: auto;
+    }
+    .room-wrap.pseudo-full #teacherVideo,
+    .stage:fullscreen #teacherVideo,
+    .stage:-webkit-full-screen #teacherVideo {
+      border-radius: 0;
+    }
+    .fs-float-bar {
+      position: fixed;
+      top: 14px;
+      right: 14px;
       z-index: 60;
       display: none;
+      align-items: center;
+      gap: 6px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    .room-wrap.pseudo-full .fs-float-bar,
+    .stage:fullscreen .fs-float-bar,
+    .stage:-webkit-full-screen .fs-float-bar {
+      display: flex;
+    }
+    .fs-float-bar.show {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .fs-pill {
       background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
       color: #fff;
-      border: 1px solid rgba(255,255,255,0.25);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       border-radius: 999px;
       padding: 6px 12px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      transition: background 0.15s ease;
     }
-    .room-wrap.pseudo-full #btnExitPseudoFull { display: block; }
+    .fs-pill:hover {
+      background: rgba(15, 23, 42, 0.9);
+    }
     .topbar {
       min-height: 48px;
       padding: 6px 14px;
@@ -473,7 +536,6 @@
   </div>
 
   <div id="roomView" class="room-wrap">
-    <button id="btnExitPseudoFull">✕ Thoát toàn màn hình</button>
     <div class="topbar">
       <div class="topbar-left">
         <span class="dot"></span>
@@ -494,6 +556,10 @@
     </div>
 
     <div class="stage">
+      <div id="fsFloatBar" class="fs-float-bar">
+        <button id="btnFsEye" class="fs-pill">👁 Dịu mắt</button>
+        <button id="btnFsExit" class="fs-pill">✕ Thoát</button>
+      </div>
       <div id="stuCamRail" class="cam-rail" style="display:none;">
         <div id="teacherCamWrap">
           <video id="teacherCamVideo" autoplay playsinline></video>
@@ -1116,65 +1182,97 @@
       const vid = document.getElementById('teacherVideo');
       const wrap = document.getElementById('roomView');
       const btn = document.getElementById('btnEyeCare');
+      const fsBtn = document.getElementById('btnFsEye');
       vid.classList.remove('eye-night', 'eye-off');
       wrap.classList.remove('night-mode');
       btn.classList.remove('active');
       if (eyeMode === 'soft') {
         btn.textContent = '👁 Dịu mắt';
+        if (fsBtn) fsBtn.textContent = '👁 Dịu mắt';
         btn.classList.add('active');
       } else if (eyeMode === 'night') {
         vid.classList.add('eye-night');
         wrap.classList.add('night-mode');
         btn.textContent = '🌙 Học tối';
+        if (fsBtn) fsBtn.textContent = '🌙 Học tối';
         btn.classList.add('active');
       } else {
         vid.classList.add('eye-off');
         btn.textContent = '☀️ Màu gốc';
+        if (fsBtn) fsBtn.textContent = '☀️ Màu gốc';
       }
       try { localStorage.setItem('thayha_eyemode', eyeMode); } catch (_) {}
     }
     applyEyeCareMode();
 
-    document.getElementById('btnEyeCare').onclick = () => {
+    function cycleEyeCareMode() {
       const idx = eyeModes.indexOf(eyeMode);
       eyeMode = eyeModes[(idx + 1) % eyeModes.length];
       applyEyeCareMode();
-    };
+    }
+    document.getElementById('btnEyeCare').onclick = cycleEyeCareMode;
+    document.getElementById('btnFsEye').onclick = cycleEyeCareMode;
 
-    document.getElementById('btnExitPseudoFull').onclick = () => {
-      document.getElementById('roomView').classList.remove('pseudo-full');
-    };
-
-    document.getElementById('btnFullscreen').onclick = () => {
-      const st = document.querySelector('.stage');
-      const vid = document.getElementById('teacherVideo');
+    const fsFloatBar = document.getElementById('fsFloatBar');
+    let fsHideTimer = null;
+    function isAnyFullscreen() {
+      return !!(document.fullscreenElement || document.webkitFullscreenElement ||
+                document.getElementById('roomView').classList.contains('pseudo-full'));
+    }
+    function showFsControlsBriefly() {
+      if (!isAnyFullscreen()) {
+        fsFloatBar.classList.remove('show');
+        return;
+      }
+      fsFloatBar.classList.add('show');
+      if (fsHideTimer) clearTimeout(fsHideTimer);
+      fsHideTimer = setTimeout(() => fsFloatBar.classList.remove('show'), 2800);
+    }
+    function exitAnyFullscreen() {
       const wrap = document.getElementById('roomView');
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
       if (fsEl) {
         if (document.exitFullscreen) document.exitFullscreen();
         else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        return;
       }
-      if (wrap.classList.contains('pseudo-full')) {
-        wrap.classList.remove('pseudo-full');
+      wrap.classList.remove('pseudo-full');
+      fsFloatBar.classList.remove('show');
+    }
+    function toggleStudentFullscreen() {
+      const st = document.querySelector('.stage');
+      const vid = document.getElementById('teacherVideo');
+      const wrap = document.getElementById('roomView');
+      if (isAnyFullscreen()) {
+        exitAnyFullscreen();
         return;
       }
       if (st.requestFullscreen) {
-        st.requestFullscreen().catch(() => {
+        st.requestFullscreen().then(showFsControlsBriefly).catch(() => {
           if (vid && vid.webkitEnterFullscreen && boardSharing) {
-            try { vid.webkitEnterFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); }
+            try { vid.webkitEnterFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); showFsControlsBriefly(); }
           } else {
             wrap.classList.add('pseudo-full');
+            showFsControlsBriefly();
           }
         });
       } else if (st.webkitRequestFullscreen) {
-        try { st.webkitRequestFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); }
+        try { st.webkitRequestFullscreen(); showFsControlsBriefly(); } catch (_) { wrap.classList.add('pseudo-full'); showFsControlsBriefly(); }
       } else if (vid && vid.webkitEnterFullscreen && boardSharing) {
-        try { vid.webkitEnterFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); }
+        try { vid.webkitEnterFullscreen(); } catch (_) { wrap.classList.add('pseudo-full'); showFsControlsBriefly(); }
       } else {
         wrap.classList.add('pseudo-full');
+        showFsControlsBriefly();
       }
-    };
+    }
+
+    document.getElementById('btnFsExit').onclick = exitAnyFullscreen;
+    document.getElementById('btnFullscreen').onclick = toggleStudentFullscreen;
+    document.getElementById('teacherVideo').addEventListener('dblclick', toggleStudentFullscreen);
+    const stageEl = document.querySelector('.stage');
+    stageEl.addEventListener('mousemove', showFsControlsBriefly);
+    stageEl.addEventListener('touchstart', showFsControlsBriefly, { passive: true });
+    document.addEventListener('fullscreenchange', showFsControlsBriefly);
+    document.addEventListener('webkitfullscreenchange', showFsControlsBriefly);
 
     window.addEventListener('beforeunload', () => {
       intentionalLeave = true;
