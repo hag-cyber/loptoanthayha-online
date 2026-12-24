@@ -190,6 +190,58 @@
       outline: none;
       cursor: pointer;
     }
+    .mic-group { display: inline-flex; align-items: stretch; flex-shrink: 0; }
+    .mic-group #btnTeacherMic { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+    .mic-group #btnMicPicker {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      border-left: none;
+      padding: 6px 6px;
+      font-size: 11px;
+    }
+    .mic-menu {
+      position: fixed;
+      top: 52px;
+      left: 0;
+      z-index: 120;
+      min-width: 240px;
+      max-width: 340px;
+      background: #ffffff;
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+      padding: 6px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .mic-menu-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--sub);
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 4px 8px;
+    }
+    .mic-menu button.mic-opt {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 7px 8px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mic-menu button.mic-opt:hover { background: #f1f5f9; }
+    .mic-menu button.mic-opt.selected { background: #eef6ff; color: var(--accent); font-weight: 600; }
     .stu-item {
       display: flex;
       flex-direction: column;
@@ -269,12 +321,17 @@
     <button id="btnStart">▶ Vào lớp</button>
     <button id="btnShare" class="sec" disabled>📺 Chia sẻ iPad</button>
     <button id="btnShareOther" class="sec" style="display:none;" disabled title="Chia sẻ cửa sổ khác">🖥️ Khác</button>
-    <button id="btnTeacherMic" class="sec" disabled>🎤 Mic</button>
+    <span class="mic-group">
+      <button id="btnTeacherMic" class="sec" disabled>🎤 Mic</button>
+      <button id="btnMicPicker" class="sec" title="Chọn micro">▾</button>
+    </span>
     <button id="btnTeacherCam" class="sec" disabled>📷 Cam</button>
     <button id="btnCopy" class="sec" disabled>🔗 Copy Link</button>
     <button id="btnMuteAll" class="sec" disabled>🔇 Tắt lớp</button>
     <button id="btnLock" class="sec" disabled>🔒 Khóa</button>
   </div>
+
+  <div id="micMenu" class="mic-menu"></div>
 
   <div class="main">
     <div class="board-area">
@@ -973,7 +1030,7 @@
         }
 
         try {
-          micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          micStream = await openTeacherMicStream();
           micTrack = micStream.getAudioTracks()[0];
           teacherMicOn = true;
           stopTeacherAudioMon = monitorSpeaking(micStream, document.getElementById('teacherCamBox'));
@@ -1282,17 +1339,123 @@
       await startOtherScreenShare();
     };
 
+    const MIC_PREF_KEY = 'thayha_teacher_mic_id';
+    let selectedMicId = '';
+    try { selectedMicId = localStorage.getItem(MIC_PREF_KEY) || ''; } catch (_) {}
+
+    async function openTeacherMicStream() {
+      const audioConstraints = selectedMicId
+        ? { deviceId: { exact: selectedMicId } }
+        : true;
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+      } catch (e) {
+        if (selectedMicId) {
+          // Fallback to default mic if saved mic was unplugged
+          selectedMicId = '';
+          try { localStorage.removeItem(MIC_PREF_KEY); } catch (_) {}
+          return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        }
+        throw e;
+      }
+    }
+
+    async function switchTeacherMic(deviceId) {
+      selectedMicId = deviceId || '';
+      try {
+        if (selectedMicId) localStorage.setItem(MIC_PREF_KEY, selectedMicId);
+        else localStorage.removeItem(MIC_PREF_KEY);
+      } catch (_) {}
+      document.getElementById('micMenu').style.display = 'none';
+      if (!roomActive) return;
+      try {
+        const newStream = await openTeacherMicStream();
+        const newTrack = newStream.getAudioTracks()[0];
+        newTrack.enabled = teacherMicOn;
+        if (stopTeacherAudioMon) { stopTeacherAudioMon(); stopTeacherAudioMon = null; }
+        if (micStream) { micStream.getTracks().forEach((t) => t.stop()); }
+        micStream = newStream;
+        micTrack = newTrack;
+        stopTeacherAudioMon = monitorSpeaking(micStream, document.getElementById('teacherCamBox'));
+        for (const p of peers.values()) {
+          const trans = p.pc.getTransceivers ? p.pc.getTransceivers().find((t) => t.mid === '1' || (t.sender && t.sender.track && t.sender.track.kind === 'audio')) : null;
+          const sender = trans ? trans.sender : p.pc.getSenders().find((s) => s.track && s.track.kind === 'audio');
+          if (sender) await sender.replaceTrack(micTrack);
+        }
+      } catch (err) {
+        alert('Không chuyển được Mic: ' + err.message);
+      }
+    }
+
+    async function openMicPickerMenu() {
+      const menu = document.getElementById('micMenu');
+      if (menu.style.display === 'flex') {
+        menu.style.display = 'none';
+        return;
+      }
+      const btn = document.getElementById('btnMicPicker');
+      const rect = btn.getBoundingClientRect();
+      menu.style.top = `${rect.bottom + 6}px`;
+      menu.style.left = `${Math.max(8, Math.min(rect.right - 250, window.innerWidth - 260))}px`;
+      menu.innerHTML = '<div class="mic-menu-title">Chọn Micro giáo viên</div>';
+
+      let devs = [];
+      try {
+        // Request permission briefly if labels are hidden and no stream is active yet
+        const all = await navigator.mediaDevices.enumerateDevices();
+        devs = all.filter((d) => d.kind === 'audioinput');
+        if (devs.length > 0 && devs.every((d) => !d.label)) {
+          try {
+            const tmp = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            tmp.getTracks().forEach((t) => t.stop());
+            devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+          } catch (_) {}
+        }
+      } catch (_) {}
+
+      const addOpt = (id, label) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mic-opt' + (selectedMicId === id ? ' selected' : '');
+        b.textContent = `${selectedMicId === id ? '✓ ' : ''}${label}`;
+        b.title = label;
+        b.onclick = () => switchTeacherMic(id);
+        menu.appendChild(b);
+      };
+
+      addOpt('', 'Mic mặc định của Windows');
+      const seen = new Set(['default', 'communications', '']);
+      devs.forEach((d, idx) => {
+        if (!d.deviceId || seen.has(d.deviceId)) return;
+        seen.add(d.deviceId);
+        addOpt(d.deviceId, d.label || `Micro ${idx + 1}`);
+      });
+      menu.style.display = 'flex';
+    }
+
+    document.getElementById('btnMicPicker').onclick = (e) => {
+      e.stopPropagation();
+      openMicPickerMenu();
+    };
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('micMenu');
+      if (menu.style.display === 'flex' && !menu.contains(e.target) && e.target.id !== 'btnMicPicker') {
+        menu.style.display = 'none';
+      }
+    });
+
     document.getElementById('btnTeacherMic').onclick = async () => {
       const btn = document.getElementById('btnTeacherMic');
       if (!micTrack) {
         try {
-          micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          micStream = await openTeacherMicStream();
           micTrack = micStream.getAudioTracks()[0];
           teacherMicOn = true;
           if (stopTeacherAudioMon) stopTeacherAudioMon();
           stopTeacherAudioMon = monitorSpeaking(micStream, document.getElementById('teacherCamBox'));
           for (const p of peers.values()) {
-            const sender = p.pc.getSenders().find((s) => s.track && s.track.kind === 'audio');
+            const trans = p.pc.getTransceivers ? p.pc.getTransceivers().find((t) => t.mid === '1' || (t.sender && t.sender.track && t.sender.track.kind === 'audio')) : null;
+            const sender = trans ? trans.sender : p.pc.getSenders().find((s) => s.track && s.track.kind === 'audio');
             if (sender) await sender.replaceTrack(micTrack);
           }
           btn.textContent = '🎤 Mic';
