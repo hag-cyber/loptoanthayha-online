@@ -171,6 +171,7 @@
 </head>
 <body>
   <div class="top">
+    <button id="btnBackIpad" class="sec" style="display:none;">← Về màn hình iPad</button>
     <div class="brand">
       <div class="brand-badge">∑</div>
       <div class="brand-name">Lớp Toán Thầy Hà</div>
@@ -180,7 +181,8 @@
       <input id="inpPass" value="1234" placeholder="Mật khẩu" style="width:90px;" />
     </div>
     <button id="btnStart">▶ Vào lớp học</button>
-    <button id="btnShare" class="sec" disabled>📺 Chia sẻ màn hình</button>
+    <button id="btnShare" class="sec" disabled>📺 Chia sẻ iPad</button>
+    <button id="btnShareOther" class="sec" style="display:none;" disabled>🖥️ Chia sẻ khác</button>
     <button id="btnTeacherCam" class="sec" disabled>📷 Cam thầy</button>
     <button id="btnCopy" class="sec" disabled>🔗 Copy Link mời</button>
     <button id="btnMuteAll" class="sec" disabled>🔇 Tắt Mic lớp</button>
@@ -204,6 +206,7 @@
           <div id="emptySub" style="font-size:13px;">Bấm <b>▶ Vào lớp học</b> ở trên để bắt đầu buổi dạy</div>
         </div>
         <video id="preview" autoplay muted playsinline></video>
+        <canvas id="ipadCanvas" width="1440" height="1080" style="display:none;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;"></canvas>
       </div>
     </div>
 
@@ -230,6 +233,40 @@
   </div>
 
   <script>
+    const isEmbeddedV2 = Boolean(window.chrome && window.chrome.webview);
+    const ipadCanvas = document.getElementById('ipadCanvas');
+    const ipadCtx = ipadCanvas.getContext('2d');
+    let ipadRgbaView = null;
+    let ipadDirectActive = false;
+    let ipadHasFrame = false;
+
+    if (isEmbeddedV2) {
+      document.getElementById('btnBackIpad').style.display = 'inline-block';
+      document.getElementById('btnShareOther').style.display = 'inline-block';
+      document.getElementById('btnBackIpad').onclick = () => {
+        window.chrome.webview.postMessage({ type: 'back_to_ipad' });
+      };
+      window.chrome.webview.addEventListener('sharedbufferreceived', (e) => {
+        try {
+          ipadRgbaView = new Uint8ClampedArray(e.getBuffer());
+        } catch (_) {}
+      });
+      window.chrome.webview.addEventListener('message', (e) => {
+        const d = e.data;
+        if (d && d.type === 'ipad_frame' && ipadRgbaView) {
+          const w = d.w || 1440;
+          const h = d.h || 1080;
+          if (ipadCanvas.width !== w || ipadCanvas.height !== h) {
+            ipadCanvas.width = w;
+            ipadCanvas.height = h;
+          }
+          const imgData = new ImageData(ipadRgbaView.subarray(0, w * h * 4), w, h);
+          ipadCtx.putImageData(imgData, 0, 0);
+          ipadHasFrame = true;
+        }
+      });
+    }
+
     let ws = null;
     let iceServers = [{ urls: 'stun:stun.l.google.com:19302' }];
     let boardTrack = null;
@@ -696,6 +733,7 @@
               const link = buildInviteLink(base, msg.password);
               document.getElementById('inviteLink').textContent = link;
               document.getElementById('btnShare').disabled = false;
+              document.getElementById('btnShareOther').disabled = false;
               document.getElementById('btnTeacherCam').disabled = false;
               document.getElementById('btnCopy').disabled = false;
               document.getElementById('btnMuteAll').disabled = false;
@@ -769,17 +807,23 @@
 
     async function stopScreenShare() {
       boardSharing = false;
+      ipadDirectActive = false;
+      if (isEmbeddedV2) {
+        try { window.chrome.webview.postMessage({ type: 'stop_ipad_stream' }); } catch (_) {}
+      }
       if (boardStream) {
         boardStream.getTracks().forEach((t) => t.stop());
         boardStream = null;
       }
       boardTrack = null;
       document.getElementById('preview').srcObject = null;
+      document.getElementById('preview').style.display = 'block';
+      ipadCanvas.style.display = 'none';
       document.getElementById('emptyTitle').textContent = 'Đã dừng chia sẻ — Đang ở màn hình chờ';
-      document.getElementById('emptySub').innerHTML = 'Bấm <b>📺 Chia sẻ màn hình</b> để chọn iPad hoặc cửa sổ khác.';
+      document.getElementById('emptySub').innerHTML = 'Bấm <b>📺 Chia sẻ iPad</b> để phát bảng iPad trực tiếp.';
       document.getElementById('emptyStage').style.display = 'flex';
       const btn = document.getElementById('btnShare');
-      btn.textContent = '📺 Chia sẻ màn hình';
+      btn.textContent = '📺 Chia sẻ iPad';
       btn.classList.remove('danger');
       btn.classList.add('sec');
       for (const p of peers.values()) {
@@ -788,12 +832,9 @@
       sendWs({ type: 'board_state', sharing: false });
     }
 
-    document.getElementById('btnShare').onclick = async () => {
-      if (boardSharing) {
-        await stopScreenShare();
-        return;
-      }
+    async function startOtherScreenShare() {
       try {
+        if (ipadDirectActive) await stopScreenShare();
         boardStream = await navigator.mediaDevices.getDisplayMedia({
           video: {
             width: { ideal: 2560 },
@@ -804,11 +845,11 @@
           audio: false
         });
         boardTrack = boardStream.getVideoTracks()[0];
-        if (boardTrack && 'contentHint' in boardTrack) {
-          boardTrack.contentHint = 'text';
-        }
+        if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
         boardTrack.onended = () => stopScreenShare();
         boardSharing = true;
+        ipadCanvas.style.display = 'none';
+        document.getElementById('preview').style.display = 'block';
         document.getElementById('preview').srcObject = new MediaStream([boardTrack]);
         document.getElementById('emptyStage').style.display = 'none';
         const btn = document.getElementById('btnShare');
@@ -822,9 +863,45 @@
           }
         }
         sendWs({ type: 'board_state', sharing: true });
-      } catch (_) {
-        // User cancelled screen picker -> stay cleanly on waiting screen
+      } catch (_) {}
+    }
+
+    document.getElementById('btnShareOther').onclick = startOtherScreenShare;
+
+    document.getElementById('btnShare').onclick = async () => {
+      if (boardSharing) {
+        await stopScreenShare();
+        return;
       }
+      if (isEmbeddedV2) {
+        // Direct GPU -> WebView2 SharedBuffer -> Canvas -> WebRTC (Zero window picker, zero hidden window issue!)
+        try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
+        if (!ipadHasFrame) {
+          ipadCtx.fillStyle = '#ffffff';
+          ipadCtx.fillRect(0, 0, ipadCanvas.width, ipadCanvas.height);
+        }
+        boardStream = ipadCanvas.captureStream(20);
+        boardTrack = boardStream.getVideoTracks()[0];
+        if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
+        ipadDirectActive = true;
+        boardSharing = true;
+        document.getElementById('preview').style.display = 'none';
+        ipadCanvas.style.display = 'block';
+        document.getElementById('emptyStage').style.display = 'none';
+        const btn = document.getElementById('btnShare');
+        btn.textContent = '⏹ Dừng chia sẻ';
+        btn.classList.remove('sec');
+        btn.classList.add('danger');
+        for (const p of peers.values()) {
+          if (p.boardSender) {
+            await p.boardSender.replaceTrack(boardTrack);
+            await tuneBoardSender(p.boardSender);
+          }
+        }
+        sendWs({ type: 'board_state', sharing: true });
+        return;
+      }
+      await startOtherScreenShare();
     };
 
     document.getElementById('btnTeacherCam').onclick = async () => {
