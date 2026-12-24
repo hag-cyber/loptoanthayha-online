@@ -183,6 +183,7 @@
     <button id="btnStart">▶ Vào lớp học</button>
     <button id="btnShare" class="sec" disabled>📺 Chia sẻ iPad</button>
     <button id="btnShareOther" class="sec" style="display:none;" disabled>🖥️ Chia sẻ khác</button>
+    <button id="btnTeacherMic" class="sec" disabled>🎤 Tắt Mic thầy</button>
     <button id="btnTeacherCam" class="sec" disabled>📷 Cam thầy</button>
     <button id="btnCopy" class="sec" disabled>🔗 Copy Link mời</button>
     <button id="btnMuteAll" class="sec" disabled>🔇 Tắt Mic lớp</button>
@@ -276,6 +277,7 @@
     let teacherCamStream = null;
     let teacherCamTrack = null;
     let teacherCamOn = false;
+    let teacherMicOn = false;
     let boardSharing = false;
     let roomLocked = false;
     let publicBaseUrl = '';
@@ -602,12 +604,17 @@
       }
       peers.clear();
       if (stopTeacherAudioMon) { stopTeacherAudioMon(); stopTeacherAudioMon = null; }
+      if (ipadDirectActive) {
+        ipadDirectActive = false;
+        try { window.chrome.webview.postMessage({ type: 'stop_ipad_stream' }); } catch (_) {}
+      }
       if (boardStream) { boardStream.getTracks().forEach((t) => t.stop()); boardStream = null; boardTrack = null; }
       if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; micTrack = null; }
       if (teacherCamStream) { teacherCamStream.getTracks().forEach((t) => t.stop()); teacherCamStream = null; teacherCamTrack = null; }
 
       boardSharing = false;
       teacherCamOn = false;
+      teacherMicOn = false;
       roomLocked = false;
       activeRoomId = '';
 
@@ -632,6 +639,11 @@
       btnShare.classList.add('sec');
       btnShare.disabled = true;
 
+      const btnTeacherMic = document.getElementById('btnTeacherMic');
+      btnTeacherMic.textContent = '🎤 Tắt Mic thầy';
+      btnTeacherMic.classList.remove('danger');
+      btnTeacherMic.classList.add('sec');
+      btnTeacherMic.disabled = true;
       document.getElementById('btnTeacherCam').textContent = '📷 Cam thầy';
       document.getElementById('btnTeacherCam').disabled = true;
       document.getElementById('btnCopy').disabled = true;
@@ -662,9 +674,21 @@
         try {
           micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
           micTrack = micStream.getAudioTracks()[0];
+          teacherMicOn = true;
           stopTeacherAudioMon = monitorSpeaking(micStream, document.getElementById('teacherCamBox'));
+          const bMic = document.getElementById('btnTeacherMic');
+          bMic.textContent = '🎤 Tắt Mic thầy';
+          bMic.classList.remove('danger');
+          bMic.classList.add('sec');
+          bMic.disabled = false;
         } catch (_) {
           micTrack = null;
+          teacherMicOn = false;
+          const bMic = document.getElementById('btnTeacherMic');
+          bMic.textContent = '🔇 Bật Mic thầy';
+          bMic.classList.remove('sec');
+          bMic.classList.add('danger');
+          bMic.disabled = false;
         }
 
         // Try enabling Teacher Camera in top-right corner by default (optional if no webcam)
@@ -902,6 +926,40 @@
         return;
       }
       await startOtherScreenShare();
+    };
+
+    document.getElementById('btnTeacherMic').onclick = async () => {
+      const btn = document.getElementById('btnTeacherMic');
+      if (!micTrack) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          micTrack = micStream.getAudioTracks()[0];
+          teacherMicOn = true;
+          if (stopTeacherAudioMon) stopTeacherAudioMon();
+          stopTeacherAudioMon = monitorSpeaking(micStream, document.getElementById('teacherCamBox'));
+          for (const p of peers.values()) {
+            const sender = p.pc.getSenders().find((s) => s.track && s.track.kind === 'audio');
+            if (sender) await sender.replaceTrack(micTrack);
+          }
+          btn.textContent = '🎤 Tắt Mic thầy';
+          btn.classList.remove('danger');
+          btn.classList.add('sec');
+        } catch (err) {
+          alert('Không truy cập được Mic thầy: ' + err.message);
+        }
+        return;
+      }
+      teacherMicOn = !teacherMicOn;
+      micTrack.enabled = teacherMicOn;
+      if (teacherMicOn) {
+        btn.textContent = '🎤 Tắt Mic thầy';
+        btn.classList.remove('danger');
+        btn.classList.add('sec');
+      } else {
+        btn.textContent = '🔇 Bật Mic thầy';
+        btn.classList.remove('sec');
+        btn.classList.add('danger');
+      }
     };
 
     document.getElementById('btnTeacherCam').onclick = async () => {
