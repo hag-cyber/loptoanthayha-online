@@ -263,6 +263,10 @@ function handleMessage(client, msg) {
       client.roomId = 'MAIN';
       client.name = String(msg.name || 'Thầy Hà').trim().slice(0, 40);
       room.teacher = client;
+      if (typeof msg.boardSharing === 'boolean') room.boardSharing = msg.boardSharing;
+      if (typeof msg.camOn === 'boolean') room.teacherCamOn = msg.camOn;
+      if (typeof msg.boardTrackId === 'string') room.boardTrackId = msg.boardTrackId;
+      if (typeof msg.camTrackId === 'string') room.camTrackId = msg.camTrackId;
       client.send({
         type: 'room_reclaimed',
         roomId: room.id,

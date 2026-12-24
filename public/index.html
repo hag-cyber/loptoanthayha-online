@@ -918,6 +918,8 @@
           boardSharing = Boolean(msg.boardSharing);
           boardTrackId = msg.boardTrackId || '';
           teacherCamTrackId = msg.camTrackId || '';
+          remoteBoardTrack = null;
+          remoteTeacherCamTrack = null;
           if (msg.iceServers) iceServers = msg.iceServers;
           document.getElementById('joinView').style.display = 'none';
           document.getElementById('roomView').style.display = 'flex';

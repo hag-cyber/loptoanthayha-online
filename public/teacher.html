@@ -264,6 +264,9 @@
           const imgData = new ImageData(ipadRgbaView.subarray(0, w * h * 4), w, h);
           ipadCtx.putImageData(imgData, 0, 0);
           ipadHasFrame = true;
+          if (ipadDirectActive && boardTrack && typeof boardTrack.requestFrame === 'function') {
+            try { boardTrack.requestFrame(); } catch (_) {}
+          }
         }
       });
     }
@@ -439,6 +442,23 @@
       } catch (_) {}
     }
 
+    function forceBoardKeyframe() {
+      if (!boardSharing) return;
+      if (ipadDirectActive) {
+        try {
+          if (ipadHasFrame && ipadCanvas.width > 0 && ipadCanvas.height > 0) {
+            const px = ipadCtx.getImageData(0, 0, 1, 1);
+            ipadCtx.putImageData(px, 0, 0);
+          }
+          if (boardTrack && typeof boardTrack.requestFrame === 'function') {
+            boardTrack.requestFrame();
+          }
+        } catch (_) {}
+        try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
+      }
+      sendWs({ type: 'board_state', sharing: true });
+    }
+
     async function connectStudentPeer(student) {
       try {
         const pc = new RTCPeerConnection({ iceServers });
@@ -459,7 +479,7 @@
 
         // mid=0: Board / Screen Share slot (can be toggled or switched anytime without closing room)
         const boardTrans = (boardSharing && boardTrack && boardTrack.readyState === 'live')
-          ? pc.addTransceiver(boardTrack, { direction: 'sendonly' })
+          ? pc.addTransceiver(boardTrack, { direction: 'sendonly', streams: boardStream ? [boardStream] : [] })
           : pc.addTransceiver('video', { direction: 'sendonly' });
         preferSharpVideoCodecs(boardTrans);
         state.boardSender = boardTrans.sender;
@@ -470,11 +490,25 @@
 
         // mid=2: Teacher Camera
         const camTrans = (teacherCamOn && teacherCamTrack && teacherCamTrack.readyState === 'live')
-          ? pc.addTransceiver(teacherCamTrack, { direction: 'sendonly' })
+          ? pc.addTransceiver(teacherCamTrack, { direction: 'sendonly', streams: teacherCamStream ? [teacherCamStream] : [] })
           : pc.addTransceiver('video', { direction: 'sendonly' });
         state.camSender = camTrans.sender;
         // mid=3: Student optional camera
         pc.addTransceiver('video', { direction: 'recvonly' });
+
+        pc.onconnectionstatechange = async () => {
+          if (pc.connectionState === 'connected') {
+            if (boardSharing && boardTrack && boardTrack.readyState === 'live' && state.boardSender) {
+              try {
+                if (state.boardSender.track !== boardTrack) {
+                  await state.boardSender.replaceTrack(boardTrack);
+                }
+                await tuneBoardSender(state.boardSender);
+              } catch (_) {}
+              forceBoardKeyframe();
+            }
+          }
+        };
 
         await tuneBoardSender(state.boardSender);
 
