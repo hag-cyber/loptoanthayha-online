@@ -728,6 +728,41 @@
       }
     }
 
+    function detectStudentDevice() {
+      const ua = navigator.userAgent || '';
+      const plat = navigator.platform || '';
+      const touch = navigator.maxTouchPoints || 0;
+      let icon = '💻';
+      let os = 'Máy tính';
+      if (/iPad/i.test(ua) || (plat === 'MacIntel' && touch > 1)) {
+        icon = '📟';
+        os = 'iPad';
+      } else if (/iPhone|iPod/i.test(ua)) {
+        icon = '📱';
+        os = 'iPhone';
+      } else if (/Android/i.test(ua)) {
+        const isMobile = /Mobile/i.test(ua);
+        icon = isMobile ? '📱' : '📟';
+        os = isMobile ? 'Android' : 'Android Tab';
+      } else if (/Windows/i.test(ua)) {
+        icon = '💻';
+        os = 'Win';
+      } else if (/Macintosh|Mac OS X/i.test(ua)) {
+        icon = '💻';
+        os = 'Mac';
+      } else if (/CrOS/i.test(ua)) {
+        icon = '💻';
+        os = 'Chromebook';
+      }
+      let br = '';
+      if (/CocCoc|coc_coc_browser/i.test(ua)) br = 'Cốc Cốc';
+      else if (/Edg\//i.test(ua)) br = 'Edge';
+      else if (/Firefox|FxiOS/i.test(ua)) br = 'Firefox';
+      else if (/CriOS|Chrome/i.test(ua) && !/Edg\//i.test(ua)) br = 'Chrome';
+      else if (/Safari/i.test(ua) && !/Chrome|CriOS/i.test(ua)) br = 'Safari';
+      return br ? `${icon} ${os} · ${br}` : `${icon} ${os}`;
+    }
+
     function wsUrl() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       return `${proto}//${location.host}`;
@@ -879,13 +914,14 @@
 
     function connectStudentWs(isReconnect) {
       ws = new WebSocket(wsUrl());
+      const rawDevice = (typeof detectStudentDevice === 'function') ? detectStudentDevice() : '';
       ws.onopen = () => {
         if (hbTimer) clearInterval(hbTimer);
         hbTimer = setInterval(() => sendWs({ type: 'hb' }), 15000);
         if (isReconnect && myId) {
-          sendWs({ type: 'rejoin_signal', peerId: myId, name: studentName, micOn, camOn, handRaised });
+          sendWs({ type: 'rejoin_signal', peerId: myId, name: studentName, micOn, camOn, handRaised, device: rawDevice });
         } else {
-          sendWs({ type: 'join_room', roomId: 'MAIN', password: inpPass.value.trim(), name: studentName, micOn: false });
+          sendWs({ type: 'join_room', roomId: 'MAIN', password: inpPass.value.trim(), name: studentName, micOn: false, device: rawDevice });
         }
       };
       ws.onerror = () => {

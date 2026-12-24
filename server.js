@@ -177,7 +177,8 @@ function getRoomRoster(room) {
     name: s.name,
     micOn: s.micOn,
     camOn: s.camOn,
-    handRaised: s.handRaised
+    handRaised: s.handRaised,
+    device: s.device || ''
   }));
 }
 
@@ -296,6 +297,7 @@ function handleMessage(client, msg) {
       client.micOn = Boolean(msg.micOn);
       client.camOn = Boolean(msg.camOn);
       client.handRaised = Boolean(msg.handRaised);
+      if (msg.device) client.device = String(msg.device).trim().slice(0, 48);
       room.students.set(client.id, client);
       client.send({
         type: 'signal_rejoined',
@@ -348,6 +350,7 @@ function handleMessage(client, msg) {
       client.micOn = Boolean(msg.micOn);
       client.camOn = false; // Optional camera defaults OFF
       client.handRaised = false;
+      client.device = String(msg.device || '').trim().slice(0, 48);
       room.students.set(client.id, client);
 
       client.send({
@@ -370,7 +373,8 @@ function handleMessage(client, msg) {
           name: client.name,
           micOn: client.micOn,
           camOn: client.camOn,
-          handRaised: client.handRaised
+          handRaised: client.handRaised,
+          device: client.device
         },
         roster: getRoomRoster(room)
       });

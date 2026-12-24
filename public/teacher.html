@@ -203,6 +203,14 @@
     .net-badge.good { background: #dcfce7; color: #166534; }
     .net-badge.mid { background: #fef3c7; color: #92400e; }
     .net-badge.weak { background: #fee2e2; color: #991b1b; }
+    .stu-device {
+      font-size: 11px;
+      color: var(--sub);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: -3px;
+    }
     .stu-actions { display: flex; gap: 5px; }
     .stu-actions button { flex: 1; padding: 4px 6px; font-size: 11.5px; border-radius: 7px; }
     .chat-list { flex: 1; overflow-y: auto; font-size: 13px; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
@@ -708,6 +716,13 @@
         top.appendChild(nameEl);
         top.appendChild(netBadge);
         row.appendChild(top);
+
+        if (s.device) {
+          const devEl = document.createElement('div');
+          devEl.className = 'stu-device';
+          devEl.textContent = s.device;
+          row.appendChild(devEl);
+        }
 
         const btns = document.createElement('div');
         btns.className = 'stu-actions';
