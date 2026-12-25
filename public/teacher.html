@@ -448,7 +448,8 @@
           </div>
           <div class="split-subbar-group">
             <span>Phải: <b style="color:var(--text);">iPad</b></span>
-            <button id="btnBackSingleIpad" class="sec" style="padding:4px 9px;font-size:11.5px;border-radius:7px;">✕ Về chỉ iPad</button>
+            <button id="btnBackSingleIpad" class="sec" style="padding:4px 10px;font-size:11.5px;border-radius:7px;" title="Chuyển nhanh 1 bấm giữa Chỉ iPad ↔ 2 khung (F9)">📺 Chỉ iPad</button>
+            <button id="btnDiscardLeft" class="sec" style="padding:4px 7px;font-size:11.5px;border-radius:7px;" title="Bỏ cửa sổ khung trái đang giữ sẵn">✕</button>
           </div>
         </div>
         <div class="board-box">
@@ -1387,15 +1388,31 @@
     function updateShareButtonUI() {
       const btn = document.getElementById('btnShare');
       const subBar = document.getElementById('splitSubBar');
+      const toggleBtn = document.getElementById('btnBackSingleIpad');
+      const swapBtn = document.getElementById('btnSwapLeftSource');
+      const warm = hasWarmLeftStream();
       btn.classList.remove('active', 'danger', 'sec');
       if (shareMode === 'ipad') {
         btn.textContent = '📺 Đang chiếu: iPad ▾';
         btn.classList.add('active');
-        subBar.style.display = 'none';
+        if (warm) {
+          subBar.style.display = 'flex';
+          toggleBtn.textContent = '🧩 Bật 2 khung';
+          toggleBtn.classList.remove('sec');
+          toggleBtn.classList.add('active');
+          swapBtn.disabled = false;
+          syncSplitRatioUI();
+        } else {
+          subBar.style.display = 'none';
+        }
       } else if (shareMode === 'split') {
         btn.textContent = '🧩 Đang chiếu: 2 khung ▾';
         btn.classList.add('active');
         subBar.style.display = 'flex';
+        toggleBtn.textContent = '📺 Chỉ iPad';
+        toggleBtn.classList.remove('active');
+        toggleBtn.classList.add('sec');
+        swapBtn.disabled = false;
         syncSplitRatioUI();
       } else if (shareMode === 'other') {
         btn.textContent = '🖥️ Đang chiếu: Khác ▾';
@@ -1559,7 +1576,7 @@
     };
 
     async function switchSplitLeftSource() {
-      if (!splitMode) return;
+      if (!splitMode && !hasWarmLeftStream()) return;
       try {
         const newStream = await navigator.mediaDevices.getDisplayMedia({
           video: {
@@ -1584,11 +1601,19 @@
         }
         rawScreenStream = newStream;
         newTrack.onended = () => {
-          if (rawScreenStream === newStream) stopScreenShare();
+          if (rawScreenStream === newStream) {
+            if (splitMode || shareMode === 'other') stopScreenShare();
+            else {
+              rawScreenStream = null;
+              document.getElementById('preview').srcObject = null;
+              updateShareButtonUI();
+            }
+          }
         };
         const srcVid = document.getElementById('preview');
         srcVid.srcObject = newStream;
         await srcVid.play().catch(() => {});
+        if (!splitMode) await startSplitShare();
       } catch (_) {
         // User cancelled picker -> keep previous left source & live iPad uninterrupted
       }
@@ -1737,7 +1762,31 @@
       } catch (_) {}
     }
 
-    document.getElementById('btnBackSingleIpad').onclick = () => startIpadOnlyShare();
+    async function toggleIpadAndSplit() {
+      if (shareMode === 'split') {
+        await startIpadOnlyShare();
+      } else if (shareMode === 'ipad' && hasWarmLeftStream()) {
+        await startSplitShare();
+      }
+    }
+    document.getElementById('btnBackSingleIpad').onclick = toggleIpadAndSplit;
+    document.getElementById('btnDiscardLeft').onclick = async () => {
+      if (shareMode === 'split') {
+        await startIpadOnlyShare();
+      }
+      if (rawScreenStream) {
+        rawScreenStream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+        rawScreenStream = null;
+      }
+      document.getElementById('preview').srcObject = null;
+      updateShareButtonUI();
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'F9' && (shareMode === 'split' || (shareMode === 'ipad' && hasWarmLeftStream()))) {
+        e.preventDefault();
+        toggleIpadAndSplit();
+      }
+    });
 
     function openShareMenu() {
       const btn = document.getElementById('btnShare');
