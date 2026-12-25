@@ -267,6 +267,66 @@
       min-width: 34px;
       text-align: center;
     }
+    .tb-sep {
+      width: 1px;
+      height: 22px;
+      background: var(--panel-border);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+    .board-col {
+      flex: 1;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .split-subbar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #f8fafd;
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: var(--sub);
+      flex-shrink: 0;
+    }
+    .split-subbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .split-subbar input[type="range"] {
+      width: 96px;
+      padding: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .split-subbar .split-ratio-lbl {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      min-width: 38px;
+      text-align: center;
+    }
+    .pop-sep {
+      height: 1px;
+      background: var(--panel-border);
+      margin: 4px 2px;
+    }
+    .mic-menu button.mic-opt.danger-opt {
+      color: var(--danger);
+      font-weight: 600;
+    }
+    .mic-menu button.mic-opt.danger-opt:hover {
+      background: #fef2f2;
+    }
     .stu-item {
       display: flex;
       flex-direction: column;
@@ -329,6 +389,7 @@
       <div class="brand-badge">∑</div>
       <div class="brand-name">Lớp Toán Thầy Hà</div>
     </div>
+    <span class="tb-sep"></span>
     <div class="input-group">
       <span>MK</span>
       <input id="inpPass" value="1234" placeholder="Mật khẩu" style="width:54px;" />
@@ -344,24 +405,24 @@
     <span id="roomTimerPill" class="timer-pill" title="Thời gian còn lại của lớp học">⏱ 02:00:00</span>
     <button id="btnExtend" class="sec" style="display:none;" title="Gia hạn thêm 30 phút">+30p</button>
     <button id="btnStart">▶ Vào lớp</button>
-    <button id="btnShare" class="sec" disabled>📺 Chia sẻ iPad</button>
-    <button id="btnShareOther" class="sec" style="display:none;" disabled title="Chia sẻ cửa sổ khác">🖥️ Khác</button>
-    <button id="btnSplit" class="sec" style="display:none;" disabled title="Chiếu song song Trái/Phải: Tài liệu + iPad (1920×1080)">🧩 2 khung</button>
-    <span id="splitRatioWrap" class="split-ratio-wrap" title="Kéo để chỉnh tỉ lệ giữa 2 khung Trái / Phải">
-      <input id="splitRatioSlider" type="range" min="25" max="75" value="50" />
-      <span id="splitRatioLbl" class="split-ratio-lbl">50/50</span>
-      <button id="btnSwapLeftSource" class="sec" style="padding:3px 7px;font-size:11px;border-radius:6px;" title="Đổi nguồn khung bên trái (giữ nguyên iPad bên phải)">🔄 Đổi trái</button>
-    </span>
+    <span class="tb-sep"></span>
+    <button id="btnShare" class="sec" disabled title="Chọn chế độ chia sẻ màn hình">📺 Chia sẻ ▾</button>
     <span class="mic-group">
       <button id="btnTeacherMic" class="sec" disabled>🎤 Mic</button>
       <button id="btnMicPicker" class="sec" title="Chọn micro">▾</button>
     </span>
     <button id="btnTeacherCam" class="sec" disabled>📷 Cam</button>
+    <span class="tb-sep"></span>
     <button id="btnCopy" class="sec" disabled>🔗 Copy Link</button>
-    <button id="btnMuteAll" class="sec" disabled>🔇 Tắt lớp</button>
-    <button id="btnLock" class="sec" disabled>🔒 Khóa</button>
+    <button id="btnMoreMenu" class="sec" disabled title="Quản lý lớp học">⋯ Lớp ▾</button>
   </div>
 
+  <div id="shareMenu" class="mic-menu"></div>
+  <div id="moreMenu" class="mic-menu">
+    <div class="mic-menu-title">Quản lý lớp học</div>
+    <button id="btnMuteAll" type="button" class="mic-opt" disabled>🔇 Tắt Mic cả lớp</button>
+    <button id="btnLock" type="button" class="mic-opt" disabled>🔒 Khóa phòng</button>
+  </div>
   <div id="micMenu" class="mic-menu"></div>
 
   <div class="main">
@@ -374,7 +435,23 @@
         </div>
         <div id="studentCams" class="cams"></div>
       </div>
-      <div class="board-box">
+      <div class="board-col">
+        <div id="splitSubBar" class="split-subbar">
+          <div class="split-subbar-group">
+            <span>Khung trái:</span>
+            <button id="btnSwapLeftSource" class="sec" style="padding:4px 9px;font-size:11.5px;border-radius:7px;" title="Đổi nguồn khung bên trái (giữ nguyên iPad bên phải)">🔄 Đổi cửa sổ</button>
+          </div>
+          <div class="split-subbar-group" title="Kéo thanh trượt hoặc vạch giữa màn hình để chỉnh tỉ lệ">
+            <span>Tỉ lệ:</span>
+            <input id="splitRatioSlider" type="range" min="25" max="75" value="50" />
+            <span id="splitRatioLbl" class="split-ratio-lbl">50/50</span>
+          </div>
+          <div class="split-subbar-group">
+            <span>Phải: <b style="color:var(--text);">iPad</b></span>
+            <button id="btnBackSingleIpad" class="sec" style="padding:4px 9px;font-size:11.5px;border-radius:7px;">✕ Về chỉ iPad</button>
+          </div>
+        </div>
+        <div class="board-box">
         <div id="emptyStage" class="empty-stage">
           <div style="font-size:34px;">🖥️</div>
           <div id="emptyTitle" style="font-weight:600;color:#1b2434;">Chưa vào lớp học</div>
@@ -382,6 +459,7 @@
         </div>
         <video id="preview" autoplay muted playsinline></video>
         <canvas id="ipadCanvas" width="1440" height="1080" style="display:none;max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;"></canvas>
+      </div>
       </div>
     </div>
 
@@ -428,8 +506,6 @@
 
     if (isEmbeddedV2) {
       document.getElementById('btnBackIpad').style.display = 'inline-block';
-      document.getElementById('btnShareOther').style.display = 'inline-block';
-      document.getElementById('btnSplit').style.display = 'inline-block';
       document.getElementById('btnBackIpad').onclick = () => {
         window.chrome.webview.postMessage({ type: 'back_to_ipad' });
       };
@@ -1012,15 +1088,13 @@
       btnStart.classList.remove('danger');
 
       const btnShare = document.getElementById('btnShare');
-      btnShare.textContent = '📺 Chia sẻ iPad';
-      btnShare.classList.remove('danger');
+      btnShare.textContent = '📺 Chia sẻ ▾';
+      btnShare.classList.remove('danger', 'active');
       btnShare.classList.add('sec');
       btnShare.disabled = true;
-      document.getElementById('btnShareOther').disabled = true;
-      document.getElementById('btnSplit').disabled = true;
-      document.getElementById('btnSplit').classList.remove('active');
-      document.getElementById('splitRatioWrap').style.display = 'none';
+      document.getElementById('splitSubBar').style.display = 'none';
       splitMode = false;
+      shareMode = 'none';
 
       const btnTeacherMic = document.getElementById('btnTeacherMic');
       btnTeacherMic.textContent = '🎤 Mic';
@@ -1030,9 +1104,11 @@
       document.getElementById('btnTeacherCam').textContent = '📷 Cam';
       document.getElementById('btnTeacherCam').disabled = true;
       document.getElementById('btnCopy').disabled = true;
+      document.getElementById('btnMoreMenu').disabled = true;
       document.getElementById('btnMuteAll').disabled = true;
-      document.getElementById('btnLock').textContent = '🔒 Khóa';
+      document.getElementById('btnLock').textContent = '🔒 Khóa phòng';
       document.getElementById('btnLock').disabled = true;
+      closeAllMenus();
     }
 
     function enableClassroomControls(password) {
@@ -1042,10 +1118,9 @@
       const link = buildInviteLink(base, password);
       document.getElementById('inviteLink').textContent = link;
       document.getElementById('btnShare').disabled = false;
-      document.getElementById('btnShareOther').disabled = false;
-      document.getElementById('btnSplit').disabled = false;
       document.getElementById('btnTeacherCam').disabled = false;
       document.getElementById('btnCopy').disabled = false;
+      document.getElementById('btnMoreMenu').disabled = false;
       document.getElementById('btnMuteAll').disabled = false;
       document.getElementById('btnLock').disabled = false;
       document.getElementById('btnCopy').onclick = () => {
@@ -1300,19 +1375,50 @@
 
     let rawScreenStream = null;
     let screenDrawTimer = null;
+    let shareMode = 'none'; // 'none' | 'ipad' | 'split' | 'other'
 
-    async function stopScreenShare() {
+    function closeAllMenus() {
+      ['shareMenu', 'micMenu', 'moreMenu'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+    }
+
+    function updateShareButtonUI() {
+      const btn = document.getElementById('btnShare');
+      const subBar = document.getElementById('splitSubBar');
+      btn.classList.remove('active', 'danger', 'sec');
+      if (shareMode === 'ipad') {
+        btn.textContent = '📺 Đang chiếu: iPad ▾';
+        btn.classList.add('active');
+        subBar.style.display = 'none';
+      } else if (shareMode === 'split') {
+        btn.textContent = '🧩 Đang chiếu: 2 khung ▾';
+        btn.classList.add('active');
+        subBar.style.display = 'flex';
+        syncSplitRatioUI();
+      } else if (shareMode === 'other') {
+        btn.textContent = '🖥️ Đang chiếu: Khác ▾';
+        btn.classList.add('active');
+        subBar.style.display = 'none';
+      } else {
+        btn.textContent = '📺 Chia sẻ ▾';
+        btn.classList.add('sec');
+        subBar.style.display = 'none';
+      }
+    }
+
+    async function stopScreenShare(silent = false) {
       boardSharing = false;
       ipadDirectActive = false;
       splitMode = false;
-      document.getElementById('btnSplit').classList.remove('active');
-      document.getElementById('splitRatioWrap').style.display = 'none';
+      shareMode = 'none';
       if (screenDrawTimer) {
         clearInterval(screenDrawTimer);
         screenDrawTimer = null;
       }
       if (rawScreenStream) {
-        rawScreenStream.getTracks().forEach((t) => t.stop());
+        rawScreenStream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
         rawScreenStream = null;
       }
       if (isEmbeddedV2) {
@@ -1326,23 +1432,56 @@
       document.getElementById('preview').srcObject = null;
       document.getElementById('preview').style.display = 'none';
       ipadCanvas.style.display = 'none';
-      document.getElementById('emptyTitle').textContent = 'Đã dừng chia sẻ — Đang ở màn hình chờ';
-      document.getElementById('emptySub').innerHTML = 'Bấm <b>📺 Chia sẻ iPad</b> để phát bảng iPad trực tiếp.';
-      document.getElementById('emptyStage').style.display = 'flex';
-      const btn = document.getElementById('btnShare');
-      btn.textContent = '📺 Chia sẻ iPad';
-      btn.classList.remove('danger');
-      btn.classList.add('sec');
-      for (const p of peers.values()) {
-        if (p.boardSender) await p.boardSender.replaceTrack(null);
+      updateShareButtonUI();
+      if (!silent) {
+        document.getElementById('emptyTitle').textContent = 'Đã dừng chia sẻ — Đang ở màn hình chờ';
+        document.getElementById('emptySub').innerHTML = 'Bấm <b>📺 Chia sẻ ▾</b> để chọn nguồn chiếu cho học sinh.';
+        document.getElementById('emptyStage').style.display = 'flex';
+        for (const p of peers.values()) {
+          if (p.boardSender) await p.boardSender.replaceTrack(null);
+        }
+        sendWs({ type: 'board_state', sharing: false });
       }
-      sendWs({ type: 'board_state', sharing: false });
+    }
+
+    async function startIpadOnlyShare() {
+      if (!isEmbeddedV2) {
+        await startOtherScreenShare();
+        return;
+      }
+      if (boardSharing) await stopScreenShare(true);
+      try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
+      ipadCanvas.width = 1440;
+      ipadCanvas.height = 1080;
+      if (ipadHasFrame) {
+        ipadCtx.drawImage(ipadBufCanvas, 0, 0, 1440, 1080);
+      } else {
+        ipadCtx.fillStyle = '#ffffff';
+        ipadCtx.fillRect(0, 0, ipadCanvas.width, ipadCanvas.height);
+      }
+      boardStream = ipadCanvas.captureStream(20);
+      boardTrack = boardStream.getVideoTracks()[0];
+      if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
+      ipadDirectActive = true;
+      splitMode = false;
+      boardSharing = true;
+      shareMode = 'ipad';
+      document.getElementById('preview').style.display = 'none';
+      ipadCanvas.style.display = 'block';
+      document.getElementById('emptyStage').style.display = 'none';
+      updateShareButtonUI();
+      for (const p of peers.values()) {
+        if (p.boardSender) {
+          await p.boardSender.replaceTrack(boardTrack);
+          await tuneBoardSender(p.boardSender);
+        }
+      }
+      sendWs({ type: 'board_state', sharing: true });
     }
 
     async function startOtherScreenShare() {
       try {
-        if (boardSharing) await stopScreenShare();
-        rawScreenStream = await navigator.mediaDevices.getDisplayMedia({
+        const nextStream = await navigator.mediaDevices.getDisplayMedia({
           video: {
             width: { ideal: 2560 },
             height: { ideal: 1920 },
@@ -1351,9 +1490,11 @@
           },
           audio: false
         });
-        const rawTrack = rawScreenStream.getVideoTracks()[0];
-        if (!rawTrack) return;
-        rawTrack.onended = () => stopScreenShare();
+        const rawTrack = nextStream.getVideoTracks()[0];
+        if (!rawTrack) { nextStream.getTracks().forEach((t) => t.stop()); return; }
+        if (boardSharing) await stopScreenShare(true);
+        rawScreenStream = nextStream;
+        rawTrack.onended = () => { if (rawScreenStream === nextStream) stopScreenShare(); };
 
         const srcVid = document.getElementById('preview');
         srcVid.srcObject = rawScreenStream;
@@ -1371,12 +1512,7 @@
           if (vw <= 0 || vh <= 0) return;
           ipadCtx.fillStyle = '#ffffff';
           ipadCtx.fillRect(0, 0, CW, CH);
-          const scale = Math.min(CW / vw, CH / vh);
-          const dw = Math.round(vw * scale);
-          const dh = Math.round(vh * scale);
-          const dx = Math.round((CW - dw) / 2);
-          const dy = Math.round((CH - dh) / 2);
-          ipadCtx.drawImage(srcVid, dx, dy, dw, dh);
+          drawContain(ipadCtx, srcVid, vw, vh, 0, 0, CW, CH);
           ipadHasFrame = true;
         };
         drawLockedFrame();
@@ -1388,12 +1524,11 @@
         if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
         boardSharing = true;
         ipadDirectActive = false;
+        splitMode = false;
+        shareMode = 'other';
         ipadCanvas.style.display = 'block';
         document.getElementById('emptyStage').style.display = 'none';
-        const btn = document.getElementById('btnShare');
-        btn.textContent = '⏹ Dừng chia sẻ';
-        btn.classList.remove('sec');
-        btn.classList.add('danger');
+        updateShareButtonUI();
         for (const p of peers.values()) {
           if (p.boardSender) {
             await p.boardSender.replaceTrack(boardTrack);
@@ -1509,8 +1644,7 @@
 
     async function startSplitShare() {
       try {
-        if (boardSharing) await stopScreenShare();
-        rawScreenStream = await navigator.mediaDevices.getDisplayMedia({
+        const nextStream = await navigator.mediaDevices.getDisplayMedia({
           video: {
             width: { ideal: 2560 },
             height: { ideal: 1920 },
@@ -1519,9 +1653,11 @@
           },
           audio: false
         });
-        const rawTrack = rawScreenStream.getVideoTracks()[0];
-        if (!rawTrack) return;
-        rawTrack.onended = () => stopScreenShare();
+        const rawTrack = nextStream.getVideoTracks()[0];
+        if (!rawTrack) { nextStream.getTracks().forEach((t) => t.stop()); return; }
+        if (boardSharing) await stopScreenShare(true);
+        rawScreenStream = nextStream;
+        rawTrack.onended = () => { if (rawScreenStream === nextStream) stopScreenShare(); };
 
         const srcVid = document.getElementById('preview');
         srcVid.srcObject = rawScreenStream;
@@ -1540,8 +1676,7 @@
         ipadCanvas.height = CH;
         splitMode = true;
         ipadDirectActive = true;
-        document.getElementById('btnSplit').classList.add('active');
-        document.getElementById('splitRatioWrap').style.display = 'inline-flex';
+        shareMode = 'split';
         syncSplitRatioUI();
 
         const drawSplitFrame = () => {
@@ -1584,13 +1719,9 @@
         boardTrack = boardStream.getVideoTracks()[0];
         if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
         boardSharing = true;
-        ipadDirectActive = true;
         ipadCanvas.style.display = 'block';
         document.getElementById('emptyStage').style.display = 'none';
-        const btn = document.getElementById('btnShare');
-        btn.textContent = '⏹ Dừng chia sẻ';
-        btn.classList.remove('sec');
-        btn.classList.add('danger');
+        updateShareButtonUI();
         for (const p of peers.values()) {
           if (p.boardSender) {
             await p.boardSender.replaceTrack(boardTrack);
@@ -1601,48 +1732,73 @@
       } catch (_) {}
     }
 
-    document.getElementById('btnShareOther').onclick = startOtherScreenShare;
-    document.getElementById('btnSplit').onclick = startSplitShare;
+    document.getElementById('btnBackSingleIpad').onclick = () => startIpadOnlyShare();
 
-    document.getElementById('btnShare').onclick = async () => {
-      if (boardSharing) {
-        await stopScreenShare();
-        return;
-      }
+    function openShareMenu() {
+      const btn = document.getElementById('btnShare');
+      if (btn.disabled) return;
+      const menu = document.getElementById('shareMenu');
+      const wasOpen = menu.style.display === 'flex';
+      closeAllMenus();
+      if (wasOpen) return;
+
+      const rect = btn.getBoundingClientRect();
+      menu.style.top = `${rect.bottom + 6}px`;
+      menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 260))}px`;
+      menu.innerHTML = '<div class="mic-menu-title">Chọn chế độ chia sẻ</div>';
+
+      const addItem = (mode, label, onClick, isDanger = false) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mic-opt' + (mode && shareMode === mode ? ' selected' : '') + (isDanger ? ' danger-opt' : '');
+        b.textContent = `${mode && shareMode === mode ? '✓ ' : ''}${label}`;
+        b.onclick = () => {
+          closeAllMenus();
+          onClick();
+        };
+        menu.appendChild(b);
+      };
+
       if (isEmbeddedV2) {
-        // Direct GPU -> WebView2 SharedBuffer -> Canvas -> WebRTC (Zero window picker, zero hidden window issue!)
-        try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
-        ipadCanvas.width = 1440;
-        ipadCanvas.height = 1080;
-        if (ipadHasFrame) {
-          ipadCtx.drawImage(ipadBufCanvas, 0, 0, 1440, 1080);
-        } else {
-          ipadCtx.fillStyle = '#ffffff';
-          ipadCtx.fillRect(0, 0, ipadCanvas.width, ipadCanvas.height);
-        }
-        boardStream = ipadCanvas.captureStream(20);
-        boardTrack = boardStream.getVideoTracks()[0];
-        if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
-        ipadDirectActive = true;
-        boardSharing = true;
-        document.getElementById('preview').style.display = 'none';
-        ipadCanvas.style.display = 'block';
-        document.getElementById('emptyStage').style.display = 'none';
-        const btn = document.getElementById('btnShare');
-        btn.textContent = '⏹ Dừng chia sẻ';
-        btn.classList.remove('sec');
-        btn.classList.add('danger');
-        for (const p of peers.values()) {
-          if (p.boardSender) {
-            await p.boardSender.replaceTrack(boardTrack);
-            await tuneBoardSender(p.boardSender);
-          }
-        }
-        sendWs({ type: 'board_state', sharing: true });
-        return;
+        addItem('ipad', '📺 Chỉ iPad (1440×1080)', () => startIpadOnlyShare());
+        addItem('split', '🧩 2 khung: Cửa sổ + iPad', () => startSplitShare());
       }
-      await startOtherScreenShare();
+      addItem('other', '🖥️ Cửa sổ khác (Word/Chrome/PDF)', () => startOtherScreenShare());
+      if (boardSharing) {
+        const sep = document.createElement('div');
+        sep.className = 'pop-sep';
+        menu.appendChild(sep);
+        addItem('', '⏹ Dừng chia sẻ', () => stopScreenShare(), true);
+      }
+      menu.style.display = 'flex';
+    }
+
+    document.getElementById('btnShare').onclick = (e) => {
+      e.stopPropagation();
+      openShareMenu();
     };
+
+    document.getElementById('btnMoreMenu').onclick = (e) => {
+      e.stopPropagation();
+      const btn = document.getElementById('btnMoreMenu');
+      if (btn.disabled) return;
+      const menu = document.getElementById('moreMenu');
+      const wasOpen = menu.style.display === 'flex';
+      closeAllMenus();
+      if (wasOpen) return;
+      const rect = btn.getBoundingClientRect();
+      menu.style.top = `${rect.bottom + 6}px`;
+      menu.style.left = `${Math.max(8, Math.min(rect.right - 220, window.innerWidth - 230))}px`;
+      menu.style.display = 'flex';
+    };
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#shareMenu') && !e.target.closest('#btnShare') &&
+          !e.target.closest('#micMenu') && !e.target.closest('#btnMicPicker') &&
+          !e.target.closest('#moreMenu') && !e.target.closest('#btnMoreMenu')) {
+        closeAllMenus();
+      }
+    });
 
     const MIC_PREF_KEY = 'thayha_teacher_mic_id';
     let selectedMicId = '';
@@ -1694,10 +1850,9 @@
 
     async function openMicPickerMenu() {
       const menu = document.getElementById('micMenu');
-      if (menu.style.display === 'flex') {
-        menu.style.display = 'none';
-        return;
-      }
+      const wasOpen = menu.style.display === 'flex';
+      closeAllMenus();
+      if (wasOpen) return;
       const btn = document.getElementById('btnMicPicker');
       const rect = btn.getBoundingClientRect();
       menu.style.top = `${rect.bottom + 6}px`;
@@ -1832,11 +1987,15 @@
       }
     };
 
-    document.getElementById('btnMuteAll').onclick = () => sendWs({ type: 'teacher_action', action: 'mute_all' });
+    document.getElementById('btnMuteAll').onclick = () => {
+      sendWs({ type: 'teacher_action', action: 'mute_all' });
+      closeAllMenus();
+    };
     document.getElementById('btnLock').onclick = () => {
       roomLocked = !roomLocked;
-      document.getElementById('btnLock').textContent = roomLocked ? '🔓 Mở khóa' : '🔒 Khóa';
+      document.getElementById('btnLock').textContent = roomLocked ? '🔓 Mở khóa phòng' : '🔒 Khóa phòng';
       sendWs({ type: 'teacher_action', action: 'lock_room', locked: roomLocked });
+      closeAllMenus();
     };
     document.getElementById('chatForm').onsubmit = (e) => {
       e.preventDefault();
