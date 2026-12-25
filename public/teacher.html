@@ -243,6 +243,30 @@
     }
     .mic-menu button.mic-opt:hover { background: #f1f5f9; }
     .mic-menu button.mic-opt.selected { background: #eef6ff; color: var(--accent); font-weight: 600; }
+    .split-ratio-wrap {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      background: #f4f7fb;
+      border: 1px solid var(--panel-border);
+      border-radius: 8px;
+      padding: 3px 7px;
+      flex-shrink: 0;
+    }
+    .split-ratio-wrap input[type="range"] {
+      width: 72px;
+      padding: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .split-ratio-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      min-width: 34px;
+      text-align: center;
+    }
     .stu-item {
       display: flex;
       flex-direction: column;
@@ -322,8 +346,11 @@
     <button id="btnStart">▶ Vào lớp</button>
     <button id="btnShare" class="sec" disabled>📺 Chia sẻ iPad</button>
     <button id="btnShareOther" class="sec" style="display:none;" disabled title="Chia sẻ cửa sổ khác">🖥️ Khác</button>
-    <button id="btnSplit" class="sec" style="display:none;" disabled title="Chiếu song song iPad + cửa sổ khác (1920×1080)">🧩 2 khung</button>
-    <button id="btnSplitLayout" class="sec" style="display:none;" title="Đổi bố cục Trái/Phải ↔ Trên/Dưới">◫</button>
+    <button id="btnSplit" class="sec" style="display:none;" disabled title="Chiếu song song Trái/Phải: Tài liệu + iPad (1920×1080)">🧩 2 khung</button>
+    <span id="splitRatioWrap" class="split-ratio-wrap" title="Kéo để chỉnh tỉ lệ giữa 2 khung Trái / Phải">
+      <input id="splitRatioSlider" type="range" min="25" max="75" value="50" />
+      <span id="splitRatioLbl" class="split-ratio-lbl">50/50</span>
+    </span>
     <span class="mic-group">
       <button id="btnTeacherMic" class="sec" disabled>🎤 Mic</button>
       <button id="btnMicPicker" class="sec" title="Chọn micro">▾</button>
@@ -391,7 +418,12 @@
     let ipadDirectActive = false;
     let ipadHasFrame = false;
     let splitMode = false;
-    let splitLayout = 'h'; // 'h' = left/right, 'v' = top/bottom
+    const SPLIT_RATIO_KEY = 'thayha_split_ratio';
+    let splitRatio = 50; // Left panel percentage (25..75)
+    try {
+      const savedR = parseInt(localStorage.getItem(SPLIT_RATIO_KEY) || '50', 10);
+      if (savedR >= 25 && savedR <= 75) splitRatio = savedR;
+    } catch (_) {}
 
     if (isEmbeddedV2) {
       document.getElementById('btnBackIpad').style.display = 'inline-block';
@@ -986,7 +1018,7 @@
       document.getElementById('btnShareOther').disabled = true;
       document.getElementById('btnSplit').disabled = true;
       document.getElementById('btnSplit').classList.remove('active');
-      document.getElementById('btnSplitLayout').style.display = 'none';
+      document.getElementById('splitRatioWrap').style.display = 'none';
       splitMode = false;
 
       const btnTeacherMic = document.getElementById('btnTeacherMic');
@@ -1273,7 +1305,7 @@
       ipadDirectActive = false;
       splitMode = false;
       document.getElementById('btnSplit').classList.remove('active');
-      document.getElementById('btnSplitLayout').style.display = 'none';
+      document.getElementById('splitRatioWrap').style.display = 'none';
       if (screenDrawTimer) {
         clearInterval(screenDrawTimer);
         screenDrawTimer = null;
@@ -1381,6 +1413,62 @@
       ctx.drawImage(src, dx, dy, dw, dh);
     }
 
+    function syncSplitRatioUI() {
+      const slider = document.getElementById('splitRatioSlider');
+      const lbl = document.getElementById('splitRatioLbl');
+      if (slider) slider.value = String(splitRatio);
+      if (lbl) lbl.textContent = `${splitRatio}/${100 - splitRatio}`;
+    }
+    syncSplitRatioUI();
+
+    function setSplitRatio(pct) {
+      const clamped = Math.max(25, Math.min(75, Math.round(pct)));
+      if (clamped === splitRatio) return;
+      splitRatio = clamped;
+      syncSplitRatioUI();
+      try { localStorage.setItem(SPLIT_RATIO_KEY, String(splitRatio)); } catch (_) {}
+    }
+
+    document.getElementById('splitRatioSlider').oninput = (e) => {
+      setSplitRatio(parseInt(e.target.value, 10));
+    };
+
+    // Allow dragging the vertical divider bar directly on the preview canvas
+    let draggingSplit = false;
+    function getCanvasSplitHit(ev) {
+      if (!splitMode) return null;
+      const rect = ipadCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      // Compute actual drawn canvas area inside object-fit: contain
+      const scale = Math.min(rect.width / ipadCanvas.width, rect.height / ipadCanvas.height);
+      const drawW = ipadCanvas.width * scale;
+      const leftOff = (rect.width - drawW) / 2;
+      const relX = (ev.clientX - rect.left - leftOff) / drawW;
+      const divX = splitRatio / 100;
+      return { relX, nearDivider: Math.abs(relX - divX) < 0.025 };
+    }
+    ipadCanvas.addEventListener('pointerdown', (e) => {
+      const hit = getCanvasSplitHit(e);
+      if (hit && hit.nearDivider) {
+        draggingSplit = true;
+        try { ipadCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    });
+    ipadCanvas.addEventListener('pointermove', (e) => {
+      const hit = getCanvasSplitHit(e);
+      if (!hit) { ipadCanvas.style.cursor = ''; return; }
+      if (draggingSplit) {
+        ipadCanvas.style.cursor = 'ew-resize';
+        setSplitRatio(hit.relX * 100);
+      } else {
+        ipadCanvas.style.cursor = hit.nearDivider ? 'ew-resize' : '';
+      }
+    });
+    const endSplitDrag = () => { draggingSplit = false; ipadCanvas.style.cursor = ''; };
+    ipadCanvas.addEventListener('pointerup', endSplitDrag);
+    ipadCanvas.addEventListener('pointercancel', endSplitDrag);
+    ipadCanvas.addEventListener('pointerleave', () => { if (!draggingSplit) ipadCanvas.style.cursor = ''; });
+
     async function startSplitShare() {
       try {
         if (boardSharing) await stopScreenShare();
@@ -1406,49 +1494,45 @@
           try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
         }
 
-        // Fixed 1920x1080 (16:9) dual-panel canvas: Document + Live iPad side-by-side or top/bottom
+        // Fixed 1920x1080 (16:9) Left/Right dual-panel canvas with adjustable ratio (25%..75%)
         const CW = 1920;
         const CH = 1080;
+        const DIV = 4;
         ipadCanvas.width = CW;
         ipadCanvas.height = CH;
         splitMode = true;
         ipadDirectActive = true;
         document.getElementById('btnSplit').classList.add('active');
-        const layoutBtn = document.getElementById('btnSplitLayout');
-        layoutBtn.style.display = 'inline-block';
-        layoutBtn.textContent = splitLayout === 'h' ? '◫' : '⬒';
+        document.getElementById('splitRatioWrap').style.display = 'inline-flex';
+        syncSplitRatioUI();
 
         const drawSplitFrame = () => {
           ipadCtx.fillStyle = '#ffffff';
           ipadCtx.fillRect(0, 0, CW, CH);
           const vw = srcVid.videoWidth || 0;
           const vh = srcVid.videoHeight || 0;
-          if (splitLayout === 'h') {
-            const hw = Math.floor((CW - 2) / 2);
-            drawContain(ipadCtx, srcVid, vw, vh, 0, 0, hw, CH);
-            ipadCtx.fillStyle = '#cbd5e1';
-            ipadCtx.fillRect(hw, 0, 2, CH);
-            if (ipadHasFrame) {
-              drawContain(ipadCtx, ipadBufCanvas, ipadBufCanvas.width, ipadBufCanvas.height, hw + 2, 0, hw, CH);
-            } else {
-              ipadCtx.fillStyle = '#94a3b8';
-              ipadCtx.font = '600 28px "Segoe UI", sans-serif';
-              ipadCtx.textAlign = 'center';
-              ipadCtx.fillText('Đang chờ hình iPad...', hw + 2 + hw / 2, CH / 2);
-            }
+          const lw = Math.round(((CW - DIV) * splitRatio) / 100);
+          const rw = CW - DIV - lw;
+
+          // Left panel: Document
+          drawContain(ipadCtx, srcVid, vw, vh, 0, 0, lw, CH);
+
+          // Center draggable divider line + subtle grip dot
+          ipadCtx.fillStyle = '#cbd5e1';
+          ipadCtx.fillRect(lw, 0, DIV, CH);
+          ipadCtx.fillStyle = '#64748b';
+          ipadCtx.beginPath();
+          ipadCtx.roundRect(lw - 2, Math.round(CH / 2 - 24), DIV + 4, 48, 4);
+          ipadCtx.fill();
+
+          // Right panel: Live iPad
+          if (ipadHasFrame) {
+            drawContain(ipadCtx, ipadBufCanvas, ipadBufCanvas.width, ipadBufCanvas.height, lw + DIV, 0, rw, CH);
           } else {
-            const hh = Math.floor((CH - 2) / 2);
-            drawContain(ipadCtx, srcVid, vw, vh, 0, 0, CW, hh);
-            ipadCtx.fillStyle = '#cbd5e1';
-            ipadCtx.fillRect(0, hh, CW, 2);
-            if (ipadHasFrame) {
-              drawContain(ipadCtx, ipadBufCanvas, ipadBufCanvas.width, ipadBufCanvas.height, 0, hh + 2, CW, hh);
-            } else {
-              ipadCtx.fillStyle = '#94a3b8';
-              ipadCtx.font = '600 28px "Segoe UI", sans-serif';
-              ipadCtx.textAlign = 'center';
-              ipadCtx.fillText('Đang chờ hình iPad...', CW / 2, hh + 2 + hh / 2);
-            }
+            ipadCtx.fillStyle = '#94a3b8';
+            ipadCtx.font = '600 28px "Segoe UI", sans-serif';
+            ipadCtx.textAlign = 'center';
+            ipadCtx.fillText('Đang chờ hình iPad...', lw + DIV + rw / 2, CH / 2);
           }
           if (boardTrack && typeof boardTrack.requestFrame === 'function') {
             try { boardTrack.requestFrame(); } catch (_) {}
@@ -1462,6 +1546,7 @@
         boardTrack = boardStream.getVideoTracks()[0];
         if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
         boardSharing = true;
+        ipadDirectActive = true;
         ipadCanvas.style.display = 'block';
         document.getElementById('emptyStage').style.display = 'none';
         const btn = document.getElementById('btnShare');
@@ -1480,10 +1565,6 @@
 
     document.getElementById('btnShareOther').onclick = startOtherScreenShare;
     document.getElementById('btnSplit').onclick = startSplitShare;
-    document.getElementById('btnSplitLayout').onclick = () => {
-      splitLayout = splitLayout === 'h' ? 'v' : 'h';
-      document.getElementById('btnSplitLayout').textContent = splitLayout === 'h' ? '◫' : '⬒';
-    };
 
     document.getElementById('btnShare').onclick = async () => {
       if (boardSharing) {
