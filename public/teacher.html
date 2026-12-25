@@ -1502,37 +1502,20 @@
         rawScreenStream = nextStream;
         rawTrack.onended = () => { if (rawScreenStream === nextStream) stopScreenShare(); };
 
+        // Free / native resolution & aspect ratio directly from getDisplayMedia (no canvas lock)
         const srcVid = document.getElementById('preview');
-        srcVid.srcObject = rawScreenStream;
-        srcVid.style.display = 'none';
+        srcVid.srcObject = nextStream;
+        srcVid.style.display = 'block';
         await srcVid.play().catch(() => {});
 
-        // Lock output frame rigidly to Full HD 1920x1080 (16:9) using centered contain/letterbox
-        const CW = 1920;
-        const CH = 1080;
-        ipadCanvas.width = CW;
-        ipadCanvas.height = CH;
-        const drawLockedFrame = () => {
-          const vw = srcVid.videoWidth || 0;
-          const vh = srcVid.videoHeight || 0;
-          if (vw <= 0 || vh <= 0) return;
-          ipadCtx.fillStyle = '#ffffff';
-          ipadCtx.fillRect(0, 0, CW, CH);
-          drawContain(ipadCtx, srcVid, vw, vh, 0, 0, CW, CH);
-          ipadHasFrame = true;
-        };
-        drawLockedFrame();
-        if (screenDrawTimer) clearInterval(screenDrawTimer);
-        screenDrawTimer = setInterval(drawLockedFrame, 50); // 20 FPS
-
-        boardStream = ipadCanvas.captureStream(20);
-        boardTrack = boardStream.getVideoTracks()[0];
+        boardStream = nextStream;
+        boardTrack = rawTrack;
         if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
         boardSharing = true;
         ipadDirectActive = false;
         splitMode = false;
         shareMode = 'other';
-        ipadCanvas.style.display = 'block';
+        ipadCanvas.style.display = 'none';
         document.getElementById('emptyStage').style.display = 'none';
         updateShareButtonUI();
         for (const p of peers.values()) {
@@ -1788,7 +1771,7 @@
           : '🧩 2 khung: Cửa sổ + iPad';
         addItem('split', splitLabel, () => startSplitShare());
       }
-      addItem('other', '🖥️ Cửa sổ khác (Full HD 1920×1080)', () => startOtherScreenShare());
+      addItem('other', '🖥️ Cửa sổ khác (tự do theo cửa sổ)', () => startOtherScreenShare());
       if (boardSharing) {
         const sep = document.createElement('div');
         sep.className = 'pop-sep';
