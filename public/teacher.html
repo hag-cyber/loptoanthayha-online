@@ -350,6 +350,7 @@
     <span id="splitRatioWrap" class="split-ratio-wrap" title="Kéo để chỉnh tỉ lệ giữa 2 khung Trái / Phải">
       <input id="splitRatioSlider" type="range" min="25" max="75" value="50" />
       <span id="splitRatioLbl" class="split-ratio-lbl">50/50</span>
+      <button id="btnSwapLeftSource" class="sec" style="padding:3px 7px;font-size:11px;border-radius:6px;" title="Đổi nguồn khung bên trái (giữ nguyên iPad bên phải)">🔄 Đổi trái</button>
     </span>
     <span class="mic-group">
       <button id="btnTeacherMic" class="sec" disabled>🎤 Mic</button>
@@ -1432,6 +1433,43 @@
     document.getElementById('splitRatioSlider').oninput = (e) => {
       setSplitRatio(parseInt(e.target.value, 10));
     };
+
+    async function switchSplitLeftSource() {
+      if (!splitMode) return;
+      try {
+        const newStream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            width: { ideal: 2560 },
+            height: { ideal: 1920 },
+            frameRate: { ideal: 20, max: 24 },
+            resizeMode: 'none'
+          },
+          audio: false
+        });
+        const newTrack = newStream.getVideoTracks()[0];
+        if (!newTrack) {
+          newStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        // Detach old onended handler so stopping old stream doesn't close Split View
+        if (rawScreenStream) {
+          rawScreenStream.getTracks().forEach((t) => {
+            t.onended = null;
+            t.stop();
+          });
+        }
+        rawScreenStream = newStream;
+        newTrack.onended = () => {
+          if (rawScreenStream === newStream) stopScreenShare();
+        };
+        const srcVid = document.getElementById('preview');
+        srcVid.srcObject = newStream;
+        await srcVid.play().catch(() => {});
+      } catch (_) {
+        // User cancelled picker -> keep previous left source & live iPad uninterrupted
+      }
+    }
+    document.getElementById('btnSwapLeftSource').onclick = switchSplitLeftSource;
 
     // Allow dragging the vertical divider bar directly on the preview canvas
     let draggingSplit = false;
