@@ -56,6 +56,7 @@
     button.sec { background: #f1f5f9; border-color: var(--panel-border); color: var(--text); }
     button.sec:hover:not(:disabled) { background: #e2e8f0; }
     button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
     .main { flex: 1; display: grid; grid-template-columns: 1fr 300px; min-height: 0; }
     .board-area { padding: 14px; display: flex; flex-direction: row; gap: 12px; min-height: 0; align-items: stretch; }
     .cam-rail {
@@ -321,6 +322,8 @@
     <button id="btnStart">▶ Vào lớp</button>
     <button id="btnShare" class="sec" disabled>📺 Chia sẻ iPad</button>
     <button id="btnShareOther" class="sec" style="display:none;" disabled title="Chia sẻ cửa sổ khác">🖥️ Khác</button>
+    <button id="btnSplit" class="sec" style="display:none;" disabled title="Chiếu song song iPad + cửa sổ khác (1920×1080)">🧩 2 khung</button>
+    <button id="btnSplitLayout" class="sec" style="display:none;" title="Đổi bố cục Trái/Phải ↔ Trên/Dưới">◫</button>
     <span class="mic-group">
       <button id="btnTeacherMic" class="sec" disabled>🎤 Mic</button>
       <button id="btnMicPicker" class="sec" title="Chọn micro">▾</button>
@@ -380,13 +383,20 @@
     const isEmbeddedV2 = Boolean(window.chrome && window.chrome.webview);
     const ipadCanvas = document.getElementById('ipadCanvas');
     const ipadCtx = ipadCanvas.getContext('2d');
+    const ipadBufCanvas = document.createElement('canvas');
+    ipadBufCanvas.width = 1440;
+    ipadBufCanvas.height = 1080;
+    const ipadBufCtx = ipadBufCanvas.getContext('2d');
     let ipadRgbaView = null;
     let ipadDirectActive = false;
     let ipadHasFrame = false;
+    let splitMode = false;
+    let splitLayout = 'h'; // 'h' = left/right, 'v' = top/bottom
 
     if (isEmbeddedV2) {
       document.getElementById('btnBackIpad').style.display = 'inline-block';
       document.getElementById('btnShareOther').style.display = 'inline-block';
+      document.getElementById('btnSplit').style.display = 'inline-block';
       document.getElementById('btnBackIpad').onclick = () => {
         window.chrome.webview.postMessage({ type: 'back_to_ipad' });
       };
@@ -400,15 +410,22 @@
         if (d && d.type === 'ipad_frame' && ipadRgbaView) {
           const w = d.w || 1440;
           const h = d.h || 1080;
-          if (ipadCanvas.width !== w || ipadCanvas.height !== h) {
-            ipadCanvas.width = w;
-            ipadCanvas.height = h;
-          }
           const imgData = new ImageData(ipadRgbaView.subarray(0, w * h * 4), w, h);
-          ipadCtx.putImageData(imgData, 0, 0);
+          if (ipadBufCanvas.width !== w || ipadBufCanvas.height !== h) {
+            ipadBufCanvas.width = w;
+            ipadBufCanvas.height = h;
+          }
+          ipadBufCtx.putImageData(imgData, 0, 0);
           ipadHasFrame = true;
-          if (ipadDirectActive && boardTrack && typeof boardTrack.requestFrame === 'function') {
-            try { boardTrack.requestFrame(); } catch (_) {}
+          if (!splitMode && ipadDirectActive) {
+            if (ipadCanvas.width !== w || ipadCanvas.height !== h) {
+              ipadCanvas.width = w;
+              ipadCanvas.height = h;
+            }
+            ipadCtx.putImageData(imgData, 0, 0);
+            if (boardTrack && typeof boardTrack.requestFrame === 'function') {
+              try { boardTrack.requestFrame(); } catch (_) {}
+            }
           }
         }
       });
@@ -966,6 +983,11 @@
       btnShare.classList.remove('danger');
       btnShare.classList.add('sec');
       btnShare.disabled = true;
+      document.getElementById('btnShareOther').disabled = true;
+      document.getElementById('btnSplit').disabled = true;
+      document.getElementById('btnSplit').classList.remove('active');
+      document.getElementById('btnSplitLayout').style.display = 'none';
+      splitMode = false;
 
       const btnTeacherMic = document.getElementById('btnTeacherMic');
       btnTeacherMic.textContent = '🎤 Mic';
@@ -988,6 +1010,7 @@
       document.getElementById('inviteLink').textContent = link;
       document.getElementById('btnShare').disabled = false;
       document.getElementById('btnShareOther').disabled = false;
+      document.getElementById('btnSplit').disabled = false;
       document.getElementById('btnTeacherCam').disabled = false;
       document.getElementById('btnCopy').disabled = false;
       document.getElementById('btnMuteAll').disabled = false;
@@ -1248,6 +1271,9 @@
     async function stopScreenShare() {
       boardSharing = false;
       ipadDirectActive = false;
+      splitMode = false;
+      document.getElementById('btnSplit').classList.remove('active');
+      document.getElementById('btnSplitLayout').style.display = 'none';
       if (screenDrawTimer) {
         clearInterval(screenDrawTimer);
         screenDrawTimer = null;
@@ -1345,7 +1371,119 @@
       } catch (_) {}
     }
 
+    function drawContain(ctx, src, sw, sh, rx, ry, rw, rh) {
+      if (!src || sw <= 0 || sh <= 0) return;
+      const scale = Math.min(rw / sw, rh / sh);
+      const dw = Math.round(sw * scale);
+      const dh = Math.round(sh * scale);
+      const dx = rx + Math.round((rw - dw) / 2);
+      const dy = ry + Math.round((rh - dh) / 2);
+      ctx.drawImage(src, dx, dy, dw, dh);
+    }
+
+    async function startSplitShare() {
+      try {
+        if (boardSharing) await stopScreenShare();
+        rawScreenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            width: { ideal: 2560 },
+            height: { ideal: 1920 },
+            frameRate: { ideal: 20, max: 24 },
+            resizeMode: 'none'
+          },
+          audio: false
+        });
+        const rawTrack = rawScreenStream.getVideoTracks()[0];
+        if (!rawTrack) return;
+        rawTrack.onended = () => stopScreenShare();
+
+        const srcVid = document.getElementById('preview');
+        srcVid.srcObject = rawScreenStream;
+        srcVid.style.display = 'none';
+        await srcVid.play().catch(() => {});
+
+        if (isEmbeddedV2) {
+          try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
+        }
+
+        // Fixed 1920x1080 (16:9) dual-panel canvas: Document + Live iPad side-by-side or top/bottom
+        const CW = 1920;
+        const CH = 1080;
+        ipadCanvas.width = CW;
+        ipadCanvas.height = CH;
+        splitMode = true;
+        ipadDirectActive = true;
+        document.getElementById('btnSplit').classList.add('active');
+        const layoutBtn = document.getElementById('btnSplitLayout');
+        layoutBtn.style.display = 'inline-block';
+        layoutBtn.textContent = splitLayout === 'h' ? '◫' : '⬒';
+
+        const drawSplitFrame = () => {
+          ipadCtx.fillStyle = '#ffffff';
+          ipadCtx.fillRect(0, 0, CW, CH);
+          const vw = srcVid.videoWidth || 0;
+          const vh = srcVid.videoHeight || 0;
+          if (splitLayout === 'h') {
+            const hw = Math.floor((CW - 2) / 2);
+            drawContain(ipadCtx, srcVid, vw, vh, 0, 0, hw, CH);
+            ipadCtx.fillStyle = '#cbd5e1';
+            ipadCtx.fillRect(hw, 0, 2, CH);
+            if (ipadHasFrame) {
+              drawContain(ipadCtx, ipadBufCanvas, ipadBufCanvas.width, ipadBufCanvas.height, hw + 2, 0, hw, CH);
+            } else {
+              ipadCtx.fillStyle = '#94a3b8';
+              ipadCtx.font = '600 28px "Segoe UI", sans-serif';
+              ipadCtx.textAlign = 'center';
+              ipadCtx.fillText('Đang chờ hình iPad...', hw + 2 + hw / 2, CH / 2);
+            }
+          } else {
+            const hh = Math.floor((CH - 2) / 2);
+            drawContain(ipadCtx, srcVid, vw, vh, 0, 0, CW, hh);
+            ipadCtx.fillStyle = '#cbd5e1';
+            ipadCtx.fillRect(0, hh, CW, 2);
+            if (ipadHasFrame) {
+              drawContain(ipadCtx, ipadBufCanvas, ipadBufCanvas.width, ipadBufCanvas.height, 0, hh + 2, CW, hh);
+            } else {
+              ipadCtx.fillStyle = '#94a3b8';
+              ipadCtx.font = '600 28px "Segoe UI", sans-serif';
+              ipadCtx.textAlign = 'center';
+              ipadCtx.fillText('Đang chờ hình iPad...', CW / 2, hh + 2 + hh / 2);
+            }
+          }
+          if (boardTrack && typeof boardTrack.requestFrame === 'function') {
+            try { boardTrack.requestFrame(); } catch (_) {}
+          }
+        };
+        drawSplitFrame();
+        if (screenDrawTimer) clearInterval(screenDrawTimer);
+        screenDrawTimer = setInterval(drawSplitFrame, 50); // 20 FPS
+
+        boardStream = ipadCanvas.captureStream(20);
+        boardTrack = boardStream.getVideoTracks()[0];
+        if (boardTrack && 'contentHint' in boardTrack) boardTrack.contentHint = 'text';
+        boardSharing = true;
+        ipadCanvas.style.display = 'block';
+        document.getElementById('emptyStage').style.display = 'none';
+        const btn = document.getElementById('btnShare');
+        btn.textContent = '⏹ Dừng chia sẻ';
+        btn.classList.remove('sec');
+        btn.classList.add('danger');
+        for (const p of peers.values()) {
+          if (p.boardSender) {
+            await p.boardSender.replaceTrack(boardTrack);
+            await tuneBoardSender(p.boardSender);
+          }
+        }
+        sendWs({ type: 'board_state', sharing: true });
+      } catch (_) {}
+    }
+
     document.getElementById('btnShareOther').onclick = startOtherScreenShare;
+    document.getElementById('btnSplit').onclick = startSplitShare;
+    document.getElementById('btnSplitLayout').onclick = () => {
+      splitLayout = splitLayout === 'h' ? 'v' : 'h';
+      document.getElementById('btnSplitLayout').textContent = splitLayout === 'h' ? '◫' : '⬒';
+    };
 
     document.getElementById('btnShare').onclick = async () => {
       if (boardSharing) {
@@ -1355,7 +1493,11 @@
       if (isEmbeddedV2) {
         // Direct GPU -> WebView2 SharedBuffer -> Canvas -> WebRTC (Zero window picker, zero hidden window issue!)
         try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
-        if (!ipadHasFrame) {
+        ipadCanvas.width = 1440;
+        ipadCanvas.height = 1080;
+        if (ipadHasFrame) {
+          ipadCtx.drawImage(ipadBufCanvas, 0, 0, 1440, 1080);
+        } else {
           ipadCtx.fillStyle = '#ffffff';
           ipadCtx.fillRect(0, 0, ipadCanvas.width, ipadCanvas.height);
         }
