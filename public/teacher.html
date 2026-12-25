@@ -1507,8 +1507,8 @@
         srcVid.style.display = 'none';
         await srcVid.play().catch(() => {});
 
-        // Lock output frame rigidly to 1440x1080 (4:3, matching iPad) using centered contain/letterbox
-        const CW = 1440;
+        // Lock output frame rigidly to Full HD 1920x1080 (16:9) using centered contain/letterbox
+        const CW = 1920;
         const CH = 1080;
         ipadCanvas.width = CW;
         ipadCanvas.height = CH;
@@ -1788,7 +1788,7 @@
           : '🧩 2 khung: Cửa sổ + iPad';
         addItem('split', splitLabel, () => startSplitShare());
       }
-      addItem('other', '🖥️ Cửa sổ khác (Word/Chrome/PDF)', () => startOtherScreenShare());
+      addItem('other', '🖥️ Cửa sổ khác (Full HD 1920×1080)', () => startOtherScreenShare());
       if (boardSharing) {
         const sep = document.createElement('div');
         sep.className = 'pop-sep';
