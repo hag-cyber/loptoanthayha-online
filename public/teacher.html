@@ -1408,7 +1408,11 @@
       }
     }
 
-    async function stopScreenShare(silent = false) {
+    function hasWarmLeftStream() {
+      return Boolean(rawScreenStream && rawScreenStream.getVideoTracks().some((t) => t.readyState === 'live'));
+    }
+
+    async function stopScreenShare(silent = false, keepLeftStream = false) {
       boardSharing = false;
       ipadDirectActive = false;
       splitMode = false;
@@ -1417,7 +1421,7 @@
         clearInterval(screenDrawTimer);
         screenDrawTimer = null;
       }
-      if (rawScreenStream) {
+      if (!keepLeftStream && rawScreenStream) {
         rawScreenStream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
         rawScreenStream = null;
       }
@@ -1429,7 +1433,9 @@
         boardStream = null;
       }
       boardTrack = null;
-      document.getElementById('preview').srcObject = null;
+      if (!keepLeftStream) {
+        document.getElementById('preview').srcObject = null;
+      }
       document.getElementById('preview').style.display = 'none';
       ipadCanvas.style.display = 'none';
       updateShareButtonUI();
@@ -1449,7 +1455,7 @@
         await startOtherScreenShare();
         return;
       }
-      if (boardSharing) await stopScreenShare(true);
+      if (boardSharing) await stopScreenShare(true, true);
       try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
       ipadCanvas.width = 1440;
       ipadCanvas.height = 1080;
@@ -1644,25 +1650,41 @@
 
     async function startSplitShare() {
       try {
-        const nextStream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            width: { ideal: 2560 },
-            height: { ideal: 1920 },
-            frameRate: { ideal: 20, max: 24 },
-            resizeMode: 'none'
-          },
-          audio: false
-        });
-        const rawTrack = nextStream.getVideoTracks()[0];
-        if (!rawTrack) { nextStream.getTracks().forEach((t) => t.stop()); return; }
-        if (boardSharing) await stopScreenShare(true);
-        rawScreenStream = nextStream;
-        rawTrack.onended = () => { if (rawScreenStream === nextStream) stopScreenShare(); };
-
         const srcVid = document.getElementById('preview');
-        srcVid.srcObject = rawScreenStream;
-        srcVid.style.display = 'none';
-        await srcVid.play().catch(() => {});
+        if (hasWarmLeftStream()) {
+          // Reuse already-selected left window instantly without reopening picker!
+          if (boardSharing) await stopScreenShare(true, true);
+          srcVid.srcObject = rawScreenStream;
+          srcVid.style.display = 'none';
+          await srcVid.play().catch(() => {});
+        } else {
+          const nextStream = await navigator.mediaDevices.getDisplayMedia({
+            video: {
+              width: { ideal: 2560 },
+              height: { ideal: 1920 },
+              frameRate: { ideal: 20, max: 24 },
+              resizeMode: 'none'
+            },
+            audio: false
+          });
+          const rawTrack = nextStream.getVideoTracks()[0];
+          if (!rawTrack) { nextStream.getTracks().forEach((t) => t.stop()); return; }
+          if (boardSharing) await stopScreenShare(true, false);
+          rawScreenStream = nextStream;
+          rawTrack.onended = () => {
+            if (rawScreenStream === nextStream) {
+              if (splitMode || shareMode === 'other') stopScreenShare();
+              else {
+                // If user closed the parked left window while on iPad-only view, just clear it quietly
+                rawScreenStream = null;
+                srcVid.srcObject = null;
+              }
+            }
+          };
+          srcVid.srcObject = rawScreenStream;
+          srcVid.style.display = 'none';
+          await srcVid.play().catch(() => {});
+        }
 
         if (isEmbeddedV2) {
           try { window.chrome.webview.postMessage({ type: 'request_ipad_stream' }); } catch (_) {}
@@ -1761,7 +1783,10 @@
 
       if (isEmbeddedV2) {
         addItem('ipad', '📺 Chỉ iPad (1440×1080)', () => startIpadOnlyShare());
-        addItem('split', '🧩 2 khung: Cửa sổ + iPad', () => startSplitShare());
+        const splitLabel = (hasWarmLeftStream() && shareMode !== 'split')
+          ? '🧩 2 khung: Mở lại (giữ cửa sổ cũ)'
+          : '🧩 2 khung: Cửa sổ + iPad';
+        addItem('split', splitLabel, () => startSplitShare());
       }
       addItem('other', '🖥️ Cửa sổ khác (Word/Chrome/PDF)', () => startOtherScreenShare());
       if (boardSharing) {
